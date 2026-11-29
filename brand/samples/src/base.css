@@ -1,0 +1,10 @@
+@font-face { font-family: "Inter"; src: url("../../../assets/html-deck/fonts/Inter.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Vazirmatn"; src: url("../../../assets/html-deck/fonts/Vazirmatn.woff2") format("woff2"); font-weight: 100 900; }
+:root { --navy: #19324D; --firoozeh: #0F7A6E; --firoozeh-light: #5CC8B9; --paper: #F7F4EE; --mist: #B8C7D9; --ink-2: #4A5B6E; }
+* { margin: 0; box-sizing: border-box; }
+html, body { width: var(--w); height: var(--h); overflow: hidden; }
+body { font-family: "Inter", "Vazirmatn", sans-serif; background: var(--paper); color: var(--navy); -webkit-font-smoothing: antialiased; }
+.fa { font-family: "Inter", "Vazirmatn", sans-serif; direction: rtl; }
+.card { border-radius: 10px; overflow: hidden; background: #fff; box-shadow: 0 1px 2px rgba(25, 50, 77, .08), 0 8px 24px rgba(25, 50, 77, .10); }
+.card img { display: block; width: 100%; }
+.label { font-size: 15px; color: var(--ink-2); margin-top: 12px; }

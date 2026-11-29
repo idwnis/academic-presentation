@@ -1,0 +1,49 @@
+{
+  "_about": "Font catalog for scripts/fonts.py. All fonts are SIL OFL 1.1 (free to embed and redistribute). 'google' = github.com/google/fonts/ofl/<dir>; 'raw' = direct file URLs. Variable fonts are instanced to static Regular/Medium/Bold for Word and PowerPoint, and converted to woff2 for HTML decks.",
+  "defaults": {"fa": "Vazirmatn", "ar": "Vazirmatn", "ur": "Vazirmatn", "en": "Inter", "latin": "Inter"},
+  "families": {
+    "Inter":             {"script": "latin",   "google": "inter/Inter[opsz,wght].ttf"},
+    "Manrope":           {"script": "latin",   "google": "manrope/Manrope[wght].ttf"},
+    "IBM Plex Sans":     {"script": "latin",   "google": "ibmplexsans/IBMPlexSans[wdth,wght].ttf"},
+    "DM Sans":           {"script": "latin",   "google": "dmsans/DMSans[opsz,wght].ttf"},
+    "Plus Jakarta Sans": {"script": "latin",   "google": "plusjakartasans/PlusJakartaSans[wght].ttf"},
+    "Source Sans 3":     {"script": "latin",   "google": "sourcesans3/SourceSans3[wght].ttf"},
+    "Space Grotesk":     {"script": "latin",   "google": "spacegrotesk/SpaceGrotesk[wght].ttf"},
+    "Playfair Display":  {"script": "latin",   "google": "playfairdisplay/PlayfairDisplay[wght].ttf", "serif": true},
+    "Vazirmatn":         {"script": "arabic",  "google": "vazirmatn/Vazirmatn[wght].ttf"},
+    "Estedad":           {"script": "arabic",  "google": "estedad/Estedad[wght].ttf"},
+    "Lalezar":           {"script": "arabic",  "google": "lalezar/Lalezar-Regular.ttf", "display_only": true},
+    "Shabnam":           {"script": "arabic",  "raw": {
+                            "400": "https://raw.githubusercontent.com/rastikerdar/shabnam-font/v5.0.1/dist/Shabnam.ttf",
+                            "500": "https://raw.githubusercontent.com/rastikerdar/shabnam-font/v5.0.1/dist/Shabnam-Medium.ttf",
+                            "700": "https://raw.githubusercontent.com/rastikerdar/shabnam-font/v5.0.1/dist/Shabnam-Bold.ttf"}},
+    "Parastoo":          {"script": "arabic",  "serif": true, "raw": {
+                            "400": "https://raw.githubusercontent.com/rastikerdar/parastoo-font/v2.0.1/dist/Parastoo.ttf",
+                            "700": "https://raw.githubusercontent.com/rastikerdar/parastoo-font/v2.0.1/dist/Parastoo-Bold.ttf"}},
+    "Vazirmatn Soft":    {"script": "arabic",  "fallback": "Vazirmatn",
+                          "note": "community remake of Vazirmatn (github.com/truthofmatthew/vazirmatn-soft, first released Nov 2026); fall back to Vazirmatn if the download fails",
+                          "raw": {
+                            "400": "https://raw.githubusercontent.com/truthofmatthew/vazirmatn-soft/main/fonts/ttf/VazirmatnSoft-Regular.ttf",
+                            "500": "https://raw.githubusercontent.com/truthofmatthew/vazirmatn-soft/main/fonts/ttf/VazirmatnSoft-Medium.ttf",
+                            "700": "https://raw.githubusercontent.com/truthofmatthew/vazirmatn-soft/main/fonts/ttf/VazirmatnSoft-Bold.ttf"}}
+  },
+  "pairs": [
+    {"id": 1,  "en": "Inter",             "fa": "Vazirmatn",      "feel": "Clean, neutral, consistent",              "best_for": "Best all-round choice (default)"},
+    {"id": 2,  "en": "Manrope",           "fa": "Estedad",        "feel": "Premium, geometric, modern",              "best_for": "Minimalist and editorial"},
+    {"id": 3,  "en": "IBM Plex Sans",     "fa": "Vazirmatn",      "feel": "Technical, precise, analytical",          "best_for": "Engineering and research"},
+    {"id": 4,  "en": "DM Sans",           "fa": "Shabnam",        "feel": "Friendly, approachable",                  "best_for": "Educational and business"},
+    {"id": 5,  "en": "Plus Jakarta Sans", "fa": "Estedad",        "feel": "Contemporary, polished",                  "best_for": "Branding and portfolios"},
+    {"id": 6,  "en": "Source Sans 3",     "fa": "Vazirmatn",      "feel": "Highly readable, practical",              "best_for": "Text-heavy presentations"},
+    {"id": 7,  "en": "Space Grotesk",     "fa": "Estedad",        "feel": "Distinctive, experimental",               "best_for": "Technology and creative work"},
+    {"id": 8,  "en": "Playfair Display",  "fa": "Parastoo",       "feel": "Literary, editorial",                     "best_for": "Cultural and storytelling decks"},
+    {"id": 9,  "en": "Inter",             "fa": "Vazirmatn Soft", "feel": "Minimal, softer, approachable",           "best_for": "Modern digital-style slides"},
+    {"id": 10, "en": "Inter",             "fa": "Lalezar",        "feel": "Neutral body with bold Persian headlines", "best_for": "Campaigns and expressive covers", "fa_role": "display", "fa_body": "Vazirmatn"}
+  ],
+  "style_hints": {
+    "_about": "Which pair to propose with a style (styles.json id → pair id). Anything unlisted → pair 1.",
+    "7": 8, "44": 8, "55": 8, "47": 2, "11": 2, "46": 2, "49": 2, "48": 8,
+    "17": 7, "22": 7, "24": 3, "29": 3, "63": 3, "78": 3, "77": 3,
+    "61": 4, "64": 4, "69": 4, "70": 4, "54": 9, "16": 9, "27": 9,
+    "31": 10, "36": 10, "39": 10, "45": 10, "59": 5, "60": 5, "15": 6, "14": 6, "68": 6
+  }
+}

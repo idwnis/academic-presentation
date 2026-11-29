@@ -1,0 +1,216 @@
+<!doctype html>
+<!-- academic-presentation · HTML deck template
+     1. Set lang + dir from the presentation language (fa/ar/he/ur… → dir="rtl", else "ltr").
+     2. Translate the data-label-* attributes, the hint text and every aria-label into that language.
+     3. Keep only the layouts the outline needs; each <section class="slide"> is one slide.
+     4. Rewrite theme.css (styles.py theme) and fonts.css (fonts.py css) for the chosen style and pair.
+        Never hard-code colors or fonts here. -->
+<html lang="en" dir="ltr" data-label-slide="Slide">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- one line-icon set, one stroke weight; add symbols as needed -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-prev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12l7 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5v-15ZM4 19.5A1.5 1.5 0 0 0 5.5 21H20M8 7h8M8 10.5h6"/></symbol>
+  </defs>
+</svg>
+
+<main class="stage" id="stage">
+<div class="deck" id="deck">
+
+  <!-- COVER -->
+  <section class="slide bare" data-title="{{COVER_NAV_LABEL}}">
+    <div class="cover">
+      <div class="cover-text">
+        <span class="kicker a" style="--i:0">{{KICKER e.g. Class presentation · Chapter 1}}</span>
+        <h1 class="a" style="--i:1">{{TITLE}}</h1>
+        <p class="lead a" style="--i:2">{{SUBTITLE}}</p>
+        <dl class="facts a" style="--i:3">
+          <div><dt>{{Presenter}}</dt><dd>{{PRESENTER_NAME}}</dd></div>
+          <div><dt>{{Instructor}}</dt><dd>{{PROFESSOR_NAME}}</dd></div>     <!-- delete row if none -->
+          <div><dt>{{Source}}</dt><dd>{{SOURCE_SHORT + RANGE}}</dd></div>
+        </dl>
+        <div class="inst a" style="--i:4">                                   <!-- delete block if no institute -->
+          <img src="logo.png" alt="{{INSTITUTE logo}}">
+          <div><strong>{{INSTITUTE}}</strong><span>{{FACULTY / DEPARTMENT}}</span></div>
+        </div>
+      </div>
+      <div class="cover-art a" style="--i:1">
+        <!-- the cover's one rich moment: an SVG drawn from the topic itself (a diagram motif,
+             a figure from the source, an image). Never a gradient blob or filler. -->
+      </div>
+    </div>
+  </section>
+
+  <!-- AGENDA -->
+  <section class="slide" data-title="{{Agenda}}">
+    <span class="kicker a" style="--i:0">{{Agenda}}</span>
+    <h2 class="a" style="--i:1">{{What this talk covers}}</h2>
+    <ol class="toc a" style="--i:2">
+      <li><b>{{Section 1}}</b><span>{{one line}}</span></li>
+      <li><b>{{Section 2}}</b><span>{{one line}}</span></li>
+      <li><b>{{Section 3}}</b><span>{{one line}}</span></li>
+    </ol>
+    <aside class="notes">{{speaker notes for this slide}}</aside>
+  </section>
+
+  <!-- SECTION DIVIDER -->
+  <section class="slide divider" data-title="{{Section 1}}">
+    <span class="big num a" style="--i:0">01</span>
+    <h2 class="a" style="--i:1">{{Section 1 title}}</h2>
+    <p class="sub a" style="--i:2">{{one-line promise of the section}}</p>
+  </section>
+
+  <!-- POINTS: one idea, at most five lines; one .mark on the key term -->
+  <section class="slide" data-title="{{short nav label}}">
+    <span class="kicker a" style="--i:0">{{Section 1}}</span>
+    <h2 class="a" style="--i:1">{{Claim as a sentence, with the <span class="mark">key term</span> marked}}</h2>
+    <ul class="points">
+      <li class="a" style="--i:2">{{point}}<small>{{detail}}</small></li>
+      <li class="a" style="--i:3">{{point}}</li>
+      <li class="a" style="--i:4">{{point}}</li>
+    </ul>
+    <p class="cite a" style="--i:5">{{Author, Year, p. 12}}</p>
+    <aside class="notes">{{notes}}</aside>
+  </section>
+
+  <!-- STEPS / PROCESS -->
+  <section class="slide" data-title="{{label}}">
+    <span class="kicker a" style="--i:0">{{kicker}}</span>
+    <h2 class="a" style="--i:1">{{Process title}}</h2>
+    <ol class="steps">
+      <li class="a" style="--i:2"><h3>{{Stage}}</h3><p>{{one line}}</p></li>
+      <li class="a" style="--i:3"><h3>{{Stage}}</h3><p>{{one line}}</p></li>
+      <li class="a" style="--i:4"><h3>{{Stage}}</h3><p>{{one line}}</p></li>
+      <li class="a" style="--i:5"><h3>{{Stage}}</h3><p>{{one line}}</p></li>
+    </ol>
+  </section>
+
+  <!-- COMPARE -->
+  <section class="slide" data-title="{{label}}">
+    <span class="kicker a" style="--i:0">{{kicker}}</span>
+    <h2 class="a" style="--i:1">{{A versus B}}</h2>
+    <div class="versus">
+      <div class="card a" style="--i:2"><h3>{{A}}</h3><ul><li>{{trait}}</li><li>{{trait}}</li><li>{{trait}}</li></ul></div>
+      <div class="card dark a" style="--i:3"><h3>{{B}}</h3><ul><li>{{trait}}</li><li>{{trait}}</li><li>{{trait}}</li></ul></div>
+    </div>
+  </section>
+
+  <!-- STATS: label, big figure, what it compares to. One figure may take the accent. -->
+  <section class="slide" data-title="{{label}}">
+    <span class="kicker a" style="--i:0">{{kicker}}</span>
+    <h2 class="a" style="--i:1">{{What the numbers say}}</h2>
+    <div class="grid cols-3">
+      <div class="stat a" style="--i:2"><span class="n key" data-count="42">42</span><p>{{what it counts, vs what}}</p></div>
+      <div class="stat a" style="--i:3"><span class="n" data-count="7">7</span><p>{{…}}</p></div>
+      <div class="stat a" style="--i:4"><span class="n" data-count="3">3</span><p>{{…}}</p></div>
+    </div>
+    <p class="cite a" style="--i:5">{{source}}</p>
+  </section>
+
+  <!-- TABLE -->
+  <section class="slide" data-title="{{label}}">
+    <span class="kicker a" style="--i:0">{{kicker}}</span>
+    <h2 class="a" style="--i:1">{{Table title}}</h2>
+    <table class="tbl a" style="--i:2">
+      <thead><tr><th>{{col}}</th><th>{{col}}</th><th>{{col}}</th></tr></thead>
+      <tbody>
+        <tr><td>{{row}}</td><td>{{…}}</td><td>{{…}}</td></tr>
+        <tr><td>{{row}}</td><td>{{…}}</td><td>{{…}}</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- QUOTE / DEFINITION -->
+  <section class="slide" data-title="{{label}}">
+    <figure class="quote">
+      <blockquote class="a" style="--i:0">{{definition or quotation, short}}</blockquote>
+      <figcaption class="a" style="--i:1">{{Author, Work, Year, p.}}</figcaption>
+    </figure>
+  </section>
+
+  <!-- FIGURE -->
+  <section class="slide" data-title="{{label}}">
+    <span class="kicker a" style="--i:0">{{kicker}}</span>
+    <h2 class="a" style="--i:1">{{Figure title}}</h2>
+    <figure class="figure a" style="--i:2">
+      <img src="{{figure.png}}" alt="{{what the figure shows}}">
+      <figcaption>{{caption · source}}</figcaption>
+    </figure>
+  </section>
+
+  <!-- KEY TAKEAWAYS -->
+  <section class="slide" data-title="{{Summary}}">
+    <div class="closing">
+      <div>
+        <span class="kicker a" style="--i:0">{{Summary}}</span>
+        <h2 class="a" style="--i:1">{{Key takeaways}}</h2>
+        <ol class="keys">
+          <li class="a" style="--i:2"><span><b>{{term}}</b> {{one line}}</span></li>
+          <li class="a" style="--i:3"><span><b>{{term}}</b> {{one line}}</span></li>
+          <li class="a" style="--i:4"><span><b>{{term}}</b> {{one line}}</span></li>
+        </ol>
+      </div>
+      <div class="panel a" style="--i:2">
+        <h2>{{one closing sentence}}</h2>
+        <div class="thanks"><img src="logo.png" alt=""><span>{{Thank you}}</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- QUESTIONS -->
+  <section class="slide" data-title="{{Questions}}">
+    <span class="kicker a" style="--i:0">{{Review questions}}</span>
+    <h2 class="a" style="--i:1">{{Questions for discussion}}</h2>
+    <ol class="qs">
+      <li class="a" style="--i:2">{{question}}</li>
+      <li class="a" style="--i:3">{{question}}</li>
+    </ol>
+  </section>
+
+  <!-- GLOSSARY -->
+  <section class="slide" data-title="{{Glossary}}">
+    <span class="kicker a" style="--i:0">{{Glossary}}</span>
+    <h2 class="a" style="--i:1">{{Key terms}}</h2>
+    <div class="gloss a" style="--i:2">
+      <div><b>{{term in presentation language}}</b><span>{{original-language term}}</span></div>
+      <div><b>{{term}}</b><span>{{term}}</span></div>
+    </div>
+  </section>
+
+  <!-- REFERENCES -->
+  <section class="slide" data-title="{{References}}">
+    <span class="kicker a" style="--i:0">{{References}}</span>
+    <h2 class="a" style="--i:1">{{Sources}}</h2>
+    <ol class="refs a" style="--i:2">
+      <li>{{full reference in the agreed citation style}}</li>
+    </ol>
+  </section>
+
+</div>
+</main>
+
+<div class="progress" aria-hidden="true"><i id="bar"></i></div>
+<div class="hint" id="hint">{{hint: ← → or swipe · F fullscreen · N notes}}</div>
+<div class="notes-drawer" id="notes" aria-live="polite"></div>
+<nav class="hud" aria-label="{{Slide navigation}}">
+  <button class="nav" id="prev" type="button" aria-label="{{Previous}}"><svg><use href="#i-prev"/></svg></button>
+  <span class="hud-title" id="hudTitle"></span>
+  <div class="dots" id="dots"></div>
+  <span class="hud-count" id="hudCount"></span>
+  <button class="nav" id="next" type="button" aria-label="{{Next}}"><svg><use href="#i-next"/></svg></button>
+</nav>
+
+<script src="deck.js"></script>
+</body>
+</html>

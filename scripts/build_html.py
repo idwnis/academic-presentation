@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Build the HTML deck from slides.json, the same spec build_pptx.py reads.
+
+  python3 build_html.py slides.json out_dir [--engine carousel|impress]
+
+One spec, every platform: the HTML deck, impress.js and PowerPoint stay identical in content.
+out_dir receives index.html (or impress.html), deck.js, style.css, theme.css, fonts.css,
+fonts/, the logo and any images or rendered diagrams.
+
+Spec (see build_pptx.py for the shared layouts):
+  {"lang": "fa", "theme": "theme.json", "font_pair": 1, "logo": "source/logo.png", "duration_min": 15,
+   "labels": {"slide": "اسلاید", "prev": "قبلی", "next": "بعدی", "nav": "پیمایش اسلایدها",
+              "hint": "← → یا کشیدن · F تمام‌صفحه · N یادداشت · P نمای ارائه‌دهنده"},
+   "slides": [ {"layout": "...", ..., "notes": "...", "nav": "short HUD label", "min": 1.5} ]}
+  ("min" per slide and "duration_min" feed the presenter view's ahead/behind pace.)
+
+Extra layout for HTML and PowerPoint alike:
+  {"layout": "diagram", "kicker": "", "title": "", "diagram": {"kind": "cycle", ...}, "cite": "", "side": ["point", …]}
+
+Text: **term** in a title becomes the marker-stroke key term; **bold** elsewhere is bold.
+Latin runs inside RTL text are isolated with <bdi>, ASCII digits in Arabic-script text become native.
+"""
+import argparse
+import html
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import diagrams as D  # noqa: E402
+import fonts as F     # noqa: E402
+import styles as S    # noqa: E402
+
+DECK = HERE.parent / "assets" / "html-deck"
+RTL = D.RTL
+ARABIC = re.compile(r"[؀-ۿ]")
+DEFAULT_LABELS = {
+    "fa": {"slide": "اسلاید", "prev": "قبلی", "next": "بعدی", "nav": "پیمایش اسلایدها",
+           "hint": "← → یا کشیدن · F تمام‌صفحه · N یادداشت · P نمای ارائه‌دهنده", "presenter": "ارائه‌دهنده", "notes": "یادداشت"},
+    "ar": {"slide": "شريحة", "prev": "السابق", "next": "التالي", "nav": "التنقل بين الشرائح",
+           "hint": "← → أو السحب · F ملء الشاشة · N الملاحظات · P عرض المقدم"},
+    "en": {"slide": "Slide", "prev": "Previous", "next": "Next", "nav": "Slide navigation",
+           "hint": "← → or swipe · F fullscreen · N notes · P presenter view"},
+}
+
+
+class HtmlDeck:
+    def __init__(self, spec, base, out, engine):
+        self.spec, self.base, self.out, self.engine = spec, base, out, engine
+        self.lang = spec.get("lang", "en")
+        self.primary = self.lang.split("-")[0]
+        self.rtl = self.primary in RTL
+        self.ctx = D.Ctx(self.lang)
+        self.labels = {**DEFAULT_LABELS.get(self.primary, DEFAULT_LABELS["en"]), **spec.get("labels", {})}
+        self.logo = None
+
+    # ---------- text ----------
+    def t(self, s, mark=False):
+        """escape + inline markup + digits + bidi isolation"""
+        s = str(s or "")
+        if ARABIC.search(s):
+            s = self.ctx.n(s) if self.primary in D.NATIVE else s
+        if self.rtl and ARABIC.search(s):   # isolate Latin runs inside RTL text (before escaping, so entities stay whole)
+            parts = re.split(r"([A-Za-z][A-Za-z0-9 .,&;:'()/-]*[A-Za-z0-9.)]|[A-Za-z])", s)
+            s = "".join(f"<bdi>{html.escape(p)}</bdi>" if i % 2 else html.escape(p) for i, p in enumerate(parts))
+        else:
+            s = html.escape(s)
+        used = [False]
+
+        def bold(m):
+            if mark and not used[0]:
+                used[0] = True
+                return f'<span class="mark">{m.group(1)}</span>'
+            return f"<b>{m.group(1)}</b>"
+        s = re.sub(r"\*\*(.+?)\*\*", bold, s)
+        return re.sub(r"(?<![*\w])\*([^*\s][^*]*?)\*(?![*\w])", r"<i>\1</i>", s)       # *title* in references
+
+    def num(self, n):
+        return self.ctx.n(n)
+
+    # ---------- assets ----------
+    def asset(self, rel):
+        """copy an image next to the deck, return its relative name"""
+        if not rel:
+            return None
+        src = (self.base / rel).resolve()
+        if not src.exists():
+            print(f"! missing file {rel}", file=sys.stderr)
+            return None
+        dst = self.out / "media" / src.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        return f"media/{src.name}"
+
+    def setup(self):
+        self.out.mkdir(parents=True, exist_ok=True)
+        for f in ("deck.js", "style.css"):
+            shutil.copy2(DECK / f, self.out / f)
+        if self.engine == "impress":
+            (self.out / "lib").mkdir(exist_ok=True)
+            shutil.copy2(DECK / "lib" / "impress.js", self.out / "lib" / "impress.js")
+        th = self.spec.get("theme")
+        if isinstance(th, str):
+            th = json.loads((self.base / th).read_text(encoding="utf-8"))
+        if th:
+            (self.out / "theme.css").write_text(S.theme_css(th), encoding="utf-8")
+        else:
+            shutil.copy2(DECK / "theme.css", self.out / "theme.css")
+        pair = self.spec.get("font_pair", 1)
+        F.cmd_css(argparse.Namespace(quiet=True, pair=pair, dest=str(self.out / "fonts"), out=str(self.out / "fonts.css")))
+        self.logo = self.asset(self.spec.get("logo"))
+
+    # ---------- pieces ----------
+    def head(self, s, i0=0):
+        h = ""
+        if s.get("kicker"):
+            h += f'<span class="kicker a" style="--i:{i0}">{self.t(s["kicker"])}</span>'
+        if s.get("title"):
+            h += f'<h2 class="a" style="--i:{i0 + 1}">{self.t(s["title"], mark=True)}</h2>'
+        if s.get("subtitle"):
+            h += f'<p class="sub a" style="--i:{i0 + 2}">{self.t(s["subtitle"])}</p>'
+        return h
+
+    def cite(self, s, i=6):
+        return f'<p class="cite a" style="--i:{i}">{self.t(s["cite"])}</p>' if s.get("cite") else ""
+
+    def notes(self, s):
+        return f'<aside class="notes">{self.t(s["notes"])}</aside>' if s.get("notes") else ""
+
+    def section(self, s, body, cls="", title=None):
+        nav = s.get("nav") or title or re.sub(r"\*\*", "", str(s.get("title") or s.get("kicker") or ""))
+        nav = nav if len(nav) <= 40 else nav[:38] + "…"
+        c = f"slide {cls}".strip()
+        mins = f' data-min="{s["min"]}"' if s.get("min") else ""          # planned minutes, for the presenter pace
+        return f'<section class="{c}" data-title="{html.escape(nav)}"{mins}>{body}{self.notes(s)}</section>'
+
+    # ---------- layouts ----------
+    def cover(self, s):
+        facts = "".join(f"<div><dt>{self.t(k)}</dt><dd>{self.t(v)}</dd></div>" for k, v in s.get("facts", []))
+        inst = ""
+        if s.get("institute"):
+            img = f'<img src="{self.logo}" alt="">' if self.logo else ""
+            inst = (f'<div class="inst a" style="--i:4">{img}<div><strong>{self.t(s["institute"])}</strong>'
+                    f'<span>{self.t(s.get("faculty", ""))}</span></div></div>')
+        art = s.get("art")
+        if art and isinstance(art, dict):
+            art_html = D.render(art, self.lang, 560, 760)
+            art_cls = "cover-art plain"
+        elif self.logo:
+            art_html = f'<img src="{self.logo}" alt="" style="width:56%;height:auto">'
+            art_cls = "cover-art light"
+        else:
+            art_html, art_cls = "", "cover-art"
+        top = f'<span class="kicker a" style="--i:0">{self.t(s.get("top_line"))}</span>' if s.get("top_line") else ""
+        body = (f'<div class="cover"><div class="cover-text">{top}'
+                f'<span class="kicker a" style="--i:0">{self.t(s.get("kicker", ""))}</span>'
+                f'<h1 class="a" style="--i:1">{self.t(s.get("title", ""), mark=True)}</h1>'
+                f'<p class="lead a" style="--i:2">{self.t(s.get("subtitle", ""))}</p>'
+                f'<dl class="facts a" style="--i:3">{facts}</dl>{inst}</div>'
+                f'<div class="{art_cls} a" style="--i:1">{art_html}</div></div>')
+        return self.section(s, body, "bare", s.get("nav") or self.labels.get("cover", "·"))
+
+    def agenda(self, s):
+        items = "".join(f"<li><b>{self.t(a[0] if isinstance(a, list) else a)}</b>"
+                        f"<span>{self.t(a[1] if isinstance(a, list) and len(a) > 1 else '')}</span></li>"
+                        for a in s["items"])
+        return self.section(s, self.head(s) + f'<ol class="toc a" style="--i:2">{items}</ol>')
+
+    def divider(self, s):
+        n = str(int(s.get("number", 1))) if self.primary in D.NATIVE else f"{int(s.get('number', 1)):02d}"
+        body = (f'<span class="big num a" style="--i:0">{self.num(n)}</span>'
+                f'<h2 class="a" style="--i:1">{self.t(s.get("title", ""))}</h2>'
+                f'<p class="sub a" style="--i:2">{self.t(s.get("subtitle", ""))}</p>')
+        return self.section(s, body, "divider")
+
+    def points(self, s):
+        lis = ""
+        for i, it in enumerate(s["items"]):
+            t, d = (it.get("text"), it.get("detail")) if isinstance(it, dict) else (it, None)
+            small = f"<small>{self.t(d)}</small>" if d else ""
+            lis += f'<li class="a" style="--i:{min(i + 2, 6)}">{self.t(t)}{small}</li>'
+        return self.section(s, self.head(s) + f'<ul class="points">{lis}</ul>' + self.cite(s))
+
+    def steps(self, s):
+        lis = "".join(f'<li class="a" style="--i:{min(i + 2, 6)}"><h3>{self.t(it.get("title"))}</h3><p>{self.t(it.get("text"))}</p></li>'
+                      for i, it in enumerate(s["items"]))
+        return self.section(s, self.head(s) + f'<ol class="steps">{lis}</ol>' + self.cite(s))
+
+    def compare(self, s):
+        cards = ""
+        for k, side in enumerate(("left", "right")):
+            d = s[side]
+            lis = "".join(f"<li>{self.t(x)}</li>" for x in d.get("items", []))
+            cards += f'<div class="card{" dark" if k else ""} a" style="--i:{k + 2}"><h3>{self.t(d.get("title"))}</h3><ul>{lis}</ul></div>'
+        return self.section(s, self.head(s) + f'<div class="versus">{cards}</div>' + self.cite(s))
+
+    def stats(self, s):
+        n = len(s["items"])
+        cards = ""
+        for i, it in enumerate(s["items"]):
+            v = str(it["value"])
+            count = f' data-count="{v}"' if v.isdigit() else ""
+            cards += (f'<div class="stat a" style="--i:{min(i + 2, 6)}"><span class="n{" key" if it.get("key") else ""}"{count}>'
+                      f'{self.num(v)}</span><p>{self.t(it.get("label"))}</p></div>')
+        return self.section(s, self.head(s) + f'<div class="grid cols-{min(n, 4)}">{cards}</div>' + self.cite(s))
+
+    def table(self, s):
+        th = "".join(f"<th>{self.t(h)}</th>" for h in s.get("header", []))
+        rows = "".join("<tr>" + "".join(f"<td>{self.t(c)}</td>" for c in r) + "</tr>" for r in s["rows"])
+        return self.section(s, self.head(s) + f'<table class="tbl a" style="--i:2"><thead><tr>{th}</tr></thead><tbody>{rows}</tbody></table>' + self.cite(s))
+
+    def quote(self, s):
+        q = ("«{}»" if self.primary == "fa" else "“{}”").format(s["text"])
+        body = (f'<figure class="quote"><blockquote class="a" style="--i:0">{self.t(q)}</blockquote>'
+                f'<figcaption class="a" style="--i:1">{self.t(s.get("cite", ""))}</figcaption></figure>')
+        return self.section(s, body, title=s.get("nav") or s.get("cite", ""))
+
+    def image(self, s):
+        src = self.asset(s["path"])
+        cap = f"<figcaption>{self.t(s['caption'])}</figcaption>" if s.get("caption") else ""
+        return self.section(s, self.head(s) + f'<figure class="figure a" style="--i:2"><img src="{src}" alt="{html.escape(s.get("alt", s.get("caption", "")))}">{cap}</figure>')
+
+    def diagram(self, s):
+        side = s.get("side")
+        w = 900 if side else 1456
+        h = 600 if not s.get("subtitle") else 540
+        dg = D.render(s["diagram"], self.lang, w, h)
+        from build_docx import diagram_alt
+        label = html.escape(s.get("alt") or diagram_alt(s["diagram"]))
+        if side:
+            lis = "".join(f'<li class="a" style="--i:{min(i + 3, 6)}">{self.t(x)}</li>' for i, x in enumerate(side))
+            # text on the start side, the visual toward the end (left in RTL, right in LTR)
+            body = f'<div class="diagram-split"><ul class="points">{lis}</ul><div class="diagram a" style="--i:2" role="img" aria-label="{label}">{dg}</div></div>'
+        else:
+            body = f'<div class="diagram a" style="--i:2" role="img" aria-label="{label}">{dg}</div>'
+        return self.section(s, self.head(s) + body + self.cite(s))
+
+    def keys(self, s):
+        lis = "".join(f'<li class="a" style="--i:{min(i + 2, 6)}"><span>{self.t(x)}</span></li>' for i, x in enumerate(s["items"]))
+        logo = f'<img src="{self.logo}" alt="">' if self.logo else ""
+        panel = (f'<div class="panel a" style="--i:2"><h2>{self.t(s.get("closing", ""))}</h2>'
+                 f'<div class="thanks">{logo}<span>{self.t(s.get("thanks", ""))}</span></div></div>')
+        body = f'<div class="closing"><div>{self.head(s)}<ol class="keys">{lis}</ol></div>{panel}</div>'
+        return self.section(s, body)
+
+    def questions(self, s):
+        lis = "".join(f'<li class="a" style="--i:{min(i + 2, 6)}">{self.t(q)}</li>' for i, q in enumerate(s["items"]))
+        return self.section(s, self.head(s) + f'<ol class="qs">{lis}</ol>')
+
+    def glossary(self, s):
+        rows = "".join(f"<div><b>{self.t(a)}</b><span>{html.escape(str(b))}</span></div>" for a, b in s["items"])
+        return self.section(s, self.head(s) + f'<div class="gloss a" style="--i:2">{rows}</div>')
+
+    def references(self, s):
+        lis = "".join(f"<li>{self.t(r)}</li>" for r in s["items"])
+        return self.section(s, self.head(s) + f'<ol class="refs a" style="--i:2">{lis}</ol>')
+
+    # ---------- page ----------
+    def build(self):
+        self.setup()
+        sections = []
+        for s in self.spec["slides"]:
+            fn = getattr(self, s["layout"], None)
+            if not fn:
+                raise SystemExit(f"unknown layout {s['layout']}")
+            sections.append(fn(s))
+        title = next((re.sub(r"\*\*", "", s.get("title", "")) for s in self.spec["slides"] if s["layout"] == "cover"), "")
+        d = "rtl" if self.rtl else "ltr"
+        L = self.labels
+        if self.engine == "impress":
+            shell = (DECK / "impress.html").read_text(encoding="utf-8")
+            shell = re.sub(r'<html lang="[^"]*" dir="[^"]*">', f'<html lang="{self.lang}" dir="{d}">', shell)
+            shell = shell.replace("{{TITLE}}", html.escape(title)).replace("<!-- SLIDES HERE -->", "\n".join(sections))
+            out = self.out / "impress.html"
+        else:
+            shell = (DECK / "index.html").read_text(encoding="utf-8")
+            shell = re.sub(r"<!doctype html>\n<!--.*?-->\n", "<!doctype html>\n", shell, flags=re.S)
+            shell = re.sub(r'<html lang="[^"]*" dir="[^"]*" data-label-slide="[^"]*">',
+                           f'<html lang="{self.lang}" dir="{d}" data-label-slide="{html.escape(L["slide"])}"'
+                           + (f' data-duration="{self.spec["duration_min"]}"' if self.spec.get("duration_min") else "") + ">", shell)
+            shell = shell.replace("<title>{{TITLE}}</title>", f"<title>{html.escape(title)}</title>")
+            shell = re.sub(r'(<div class="deck" id="deck">).*?(</div>\n</main>)',
+                           lambda m: m.group(1) + "\n" + "\n".join(sections) + "\n" + m.group(2), shell, flags=re.S)
+            shell = re.sub(r'<div class="hint" id="hint">.*?</div>', f'<div class="hint" id="hint">{html.escape(L["hint"])}</div>', shell)
+            shell = shell.replace('aria-label="{{Slide navigation}}"', f'aria-label="{html.escape(L["nav"])}"')
+            shell = shell.replace('aria-label="{{Previous}}"', f'aria-label="{html.escape(L["prev"])}"')
+            shell = shell.replace('aria-label="{{Next}}"', f'aria-label="{html.escape(L["next"])}"')
+            out = self.out / "index.html"
+        if "{{" in shell:
+            print("! template placeholders left in the page", file=sys.stderr)
+        out.write_text(shell, encoding="utf-8")
+        print(f"wrote {out} — {len(sections)} slides, {d.upper()}, engine {self.engine}")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("spec")
+    ap.add_argument("out")
+    ap.add_argument("--engine", choices=["carousel", "impress"], default="carousel")
+    a = ap.parse_args()
+    sp = Path(a.spec).resolve()
+    HtmlDeck(json.loads(sp.read_text(encoding="utf-8")), sp.parent, Path(a.out).resolve(), a.engine).build()

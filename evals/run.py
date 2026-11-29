@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Regression evals for the academic-presentation skill. Run after every change to the skill.
+
+  python3 evals/run.py            # everything this machine can run (Office/LibreOffice steps if present)
+  python3 evals/run.py --quick    # no Office conversion, no network
+  python3 evals/run.py --keep     # keep the work folder and print its path
+  python3 evals/run.py -k fonts   # only tests whose name contains "fonts"
+
+Builds Persian and English fixture "books" (evals/fixtures/*.html → PDF with Chrome; no copyrighted
+material ships with the skill), then drives every script the way the workflow does and checks the
+results: extraction offsets, figure/table detection, normalizer cases, contrast of all 80 styles,
+HTML decks passing check.py, PowerPoint/Word builds (with a generated faculty template), diagrams,
+handouts, rehearsal pack, accessibility, citations, project state. Agent-behavior scenarios (gates,
+resume, templates) are in evals/scenarios.md and run with a sub-agent.
+"""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+S = ROOT / "scripts"
+FIX = Path(__file__).resolve().parent / "fixtures"
+sys.path.insert(0, str(S))
+QUICK = "--quick" in sys.argv
+import os  # noqa: E402
+os.environ["AP_NO_DIAGRAM_CACHE"] = "1"            # render diagrams for real, never from the cache
+ONLY = sys.argv[sys.argv.index("-k") + 1] if "-k" in sys.argv else None
+results = []
+
+
+def sh(*args, ok=(0,)):
+    r = subprocess.run([sys.executable, *map(str, args)], capture_output=True, text=True, cwd=W)
+    if r.returncode not in ok:
+        raise AssertionError(f"{Path(str(args[0])).name} exited {r.returncode}\n{(r.stdout + r.stderr)[-1500:]}")
+    return r.stdout + r.stderr
+
+
+def test(name, needs=None):
+    def deco(fn):
+        if ONLY and ONLY not in name:
+            return fn
+        if needs and not needs():
+            results.append((name, "skip", 0, "requirement missing"))
+            return fn
+        t = time.time()
+        try:
+            note = fn() or ""
+            results.append((name, "pass", time.time() - t, note))
+        except Exception as e:
+            msg = str(e) if isinstance(e, AssertionError) else traceback.format_exc(limit=2)
+            results.append((name, "FAIL", time.time() - t, msg.strip().splitlines()[-1][:160] if msg else ""))
+            if "-v" in sys.argv:
+                print(msg)
+        return fn
+    return deco
+
+
+def has_browser():
+    from export_slides import browser
+    return bool(browser())
+
+
+def has_office():
+    if QUICK:
+        return False
+    return bool(shutil.which("soffice") or Path("/Applications/LibreOffice.app").exists()
+                or Path("/Applications/Microsoft Word.app").exists())
+
+
+def fitz():
+    try:
+        import pymupdf as f
+    except ImportError:
+        import fitz as f
+    return f
+
+
+# ---------------------------------------------------------------- setup
+# /tmp rather than the per-user temp folder: sandboxed Word for Mac cannot open files under /var/folders
+W = Path(tempfile.mkdtemp(prefix="ap-evals-", dir="/tmp" if Path("/tmp").is_dir() else None))
+for f in FIX.iterdir():
+    shutil.copy2(f, W / f.name)
+(W / "fixtures").mkdir()
+
+
+def make_images():
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (900, 520), "white")
+    d = ImageDraw.Draw(im)
+    d.line([(60, 470), (860, 470)], fill="black", width=3)
+    d.line([(60, 470), (60, 40)], fill="black", width=3)
+    d.line([(60, 450), (300, 360), (520, 250), (840, 90)], fill=(40, 80, 160), width=6)
+    im.save(W / "chart.png")
+    logo = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(logo)
+    ld.ellipse([20, 20, 280, 280], fill=(32, 87, 175, 255))
+    ld.rectangle([120, 60, 180, 240], fill=(255, 255, 255, 255))
+    logo.save(W / "logo.png")
+
+
+def make_books():
+    from export_slides import browser
+    exe = browser()
+    for lang in ("fa", "en"):
+        html = (W / f"book-{lang}.html").read_text(encoding="utf-8").replace("../../assets", str(ROOT / "assets"))
+        (W / f"book-{lang}.html").write_text(html, encoding="utf-8")
+        subprocess.run([exe, "--headless=new", "--disable-gpu", "--no-pdf-header-footer", "--virtual-time-budget=5000",
+                        f"--print-to-pdf={W / f'book-{lang}.pdf'}", (W / f"book-{lang}.html").as_uri()],
+                       capture_output=True, timeout=120)
+
+
+def make_template():
+    import copy
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.oxml.ns import qn
+    from pptx.util import Inches
+    prs = Presentation()                       # 4:3 Office default, the awkward case
+    m = prs.slide_masters[0]
+    tmp = prs.slides.add_slide(prs.slide_layouts[6])
+    band = tmp.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, prs.slide_width, Inches(0.45))
+    band.fill.solid(); band.fill.fore_color.rgb = RGBColor(0x8B, 0x1E, 0x3F); band.line.fill.background()
+    pic = tmp.shapes.add_picture(str(W / "logo.png"), prs.slide_width - Inches(0.9), prs.slide_height - Inches(0.85), height=Inches(0.7))
+    _, rid = m.part.get_or_add_image_part(str(W / "logo.png"))
+    for el in (band._element, pic._element):
+        e = copy.deepcopy(el)
+        for b in e.iter(qn("a:blip")):
+            b.set(qn("r:embed"), rid)
+        m.shapes._spTree.append(e)
+    sid = prs.slides._sldIdLst[0]; prs.part.drop_rel(sid.rId); prs.slides._sldIdLst.remove(sid)
+    prs.save(W / "faculty.pptx")
+
+
+make_images()
+if has_browser():
+    make_books()
+make_template()
+sh(S / "styles.py", "theme", "--style", "14", "--accent-from-logo", "logo.png", "--out-json", "theme.json")
+
+
+# ---------------------------------------------------------------- tests
+@test("extract_source: printed page offset (fa)", has_browser)
+def _():
+    out = sh(S / "extract_source.py", "book-fa.pdf", "--pages", "12-13", "--printed", "--out", "ex.txt")
+    assert "PDF page + 10" in out, out
+    txt = (W / "ex.txt").read_text(encoding="utf-8")
+    assert "=== page 12 (pdf 2) ===" in txt and "سه رکن" in txt, txt[:200]
+
+
+@test("extract_source: printed page offset (en)", has_browser)
+def _():
+    out = sh(S / "extract_source.py", "book-en.pdf", "--pages", "42", "--printed", "--out", "ex-en.txt")
+    assert "PDF page + 40" in out, out
+
+
+@test("extract_figures: table cells + chart + captions (fa)", has_browser)
+def _():
+    sh(S / "extract_figures.py", "book-fa.pdf", "--pages", "11-16", "--printed", "--out", "figs")
+    f = json.loads((W / "figs" / "figures.json").read_text(encoding="utf-8"))
+    tables = [x for x in f if x["kind"] == "table" and x.get("table")]
+    figures = [x for x in f if x["kind"] == "figure" and x.get("path")]
+    assert tables, f"no table with data: {f}"
+    rows = tables[0]["table"]
+    assert len(rows) >= 4 and rows[0][0] == "رشته", rows[:2]
+    assert figures and any("شکل" in (x.get("caption") or "") for x in figures), figures
+    return f"{len(tables)} table, {len(figures)} figure"
+
+
+@test("extract_figures: table + figure (en)", has_browser)
+def _():
+    sh(S / "extract_figures.py", "book-en.pdf", "--pages", "41-43", "--printed", "--out", "figs-en")
+    f = json.loads((W / "figs-en" / "figures.json").read_text(encoding="utf-8"))
+    t = [x for x in f if x.get("table")]
+    assert t and t[0]["table"][0][0] == "Phase", f
+    assert any(x["kind"] == "figure" and x.get("path") for x in f), f
+
+
+@test("fa_normalize: orthography cases")
+def _():
+    import fa_normalize as N
+    Z = "‌"
+    cases = [("كتاب ها مي شود", f"کتاب{Z}ها می{Z}شود"), ("خانه ی دوست", "خانهٔ دوست"), (f"خانه{Z}ی دوست", "خانهٔ دوست"),
+             ("عرص ٔه فعالیت", "عرصهٔ فعالیت"), ("سال 1395 , فصل 2 ?", "سال ۱۳۹۵، فصل ۲؟"), ('او گفت "سلام" .', "او گفت «سلام»."),
+             ("نسبت 2.5 درصد", "نسبت ۲٫۵ درصد"), ("بزرگ تر", f"بزرگ{Z}تر"), ("میز و میوه", "میز و میوه"),
+             ("Daft, R. L. (2020). Theory", "Daft, R. L. (2020). Theory"), ("( سازمان )", "(سازمان)"),
+             ("مدیریت،سازمان", "مدیریت، سازمان")]
+    bad = [(a, N.normalize(a), b) for a, b in cases if N.normalize(a) != b]
+    assert not bad, bad
+    assert N.normalize("خانهٔ دوست", ezafe="ye") == f"خانه{Z}ی دوست"
+    return f"{len(cases)} cases"
+
+
+@test("styles: all 80 themes pass contrast")
+def _():
+    import styles as ST
+    bad = []
+    for s in ST.DATA["styles"]:
+        t = ST.build_theme(s["bg"], s["ink"], s["accent"], s.get("surface"), s.get("accent2"), s["name"], 20)
+        if min(t["checks"].values()) < 4.5:
+            bad.append((s["id"], t["checks"]))
+    assert not bad, bad
+    return "80/80"
+
+
+@test("styles: suggestions + previews", has_browser)
+def _():
+    out = json.loads(sh(S / "styles.py", "suggest", "--venue", "class", "--field", "management", "--logo", "logo.png"))
+    ids = [x["id"] for x in out["suggestions"]]
+    assert len(ids) == 4 and out["brand_color"], out
+    (W / "card.json").write_text(json.dumps({"lang": "fa", "title": "آزمون", "facts": [["ارائه‌دهنده", "سارا"]], "logo": "logo.png"}, ensure_ascii=False))
+    sh(S / "preview_styles.py", "card.json", "--styles", *map(str, ids[:2]), "--out", "previews")
+    assert (W / "previews" / "options.png").exists()
+
+
+@test("check.py spec: catches and fixes seeded errors")
+def _():
+    bad = {"lang": "fa", "slides": [{"layout": "points", "title": "سازمان ها و مديريت", "items": ["مي شود , بله ?"], "notes": "x"}]}
+    (W / "bad.json").write_text(json.dumps(bad, ensure_ascii=False))
+    out = sh(S / "check.py", "spec", "bad.json", "--fix", ok=(0, 1))
+    assert "Arabic yeh" in out and "without a source line" in out, out
+    fixed = json.loads((W / "bad.json").read_text(encoding="utf-8"))
+    assert fixed["slides"][0]["title"] == "سازمان‌ها و مدیریت", fixed
+    assert fixed["slides"][0]["items"][0] == "می‌شود، بله؟", fixed
+
+
+@test("html deck fa: build + browser QA 0 errors", has_browser)
+def _():
+    sh(S / "check.py", "spec", "slides-fa.json")
+    sh(S / "build_html.py", "slides-fa.json", "deck-fa")
+    out = sh(S / "check.py", "deck", "deck-fa/index.html")
+    assert "0 error(s)" in out or "no issues" in out, out
+    html = (W / "deck-fa" / "index.html").read_text(encoding="utf-8")
+    assert 'dir="rtl"' in html and 'role="img"' in html and "data-duration" in html
+
+
+@test("html deck en: build + browser QA 0 errors", has_browser)
+def _():
+    sh(S / "styles.py", "theme", "--style", "63", "--out-json", "theme.json")
+    sh(S / "build_html.py", "slides-en.json", "deck-en")
+    sh(S / "styles.py", "theme", "--style", "14", "--accent-from-logo", "logo.png", "--out-json", "theme.json")
+    out = sh(S / "check.py", "deck", "deck-en/index.html")
+    assert "0 error(s)" in out or "no issues" in out, out
+
+
+@test("impress.js build", has_browser)
+def _():
+    sh(S / "build_html.py", "slides-fa.json", "deck-imp", "--engine", "impress")
+    h = (W / "deck-imp" / "impress.html").read_text(encoding="utf-8")
+    assert 'id="impress"' in h and (W / "deck-imp" / "lib" / "impress.js").exists()
+
+
+@test("diagrams: every kind renders to PNG", has_browser)
+def _():
+    from render_diagram import render_png
+    specs = [{"kind": "cycle", "items": [{"title": "a"}, {"title": "b"}, {"title": "c"}]},
+             {"kind": "matrix", "cells": [{"title": "1"}, {"title": "2"}, {"title": "3"}, {"title": "4"}]},
+             {"kind": "hierarchy", "root": {"title": "r", "children": [{"title": "a"}, {"title": "b"}]}},
+             {"kind": "timeline", "items": [{"date": "1", "title": "a"}, {"date": "2", "title": "b"}]},
+             {"kind": "pyramid", "levels": [{"title": "a"}, {"title": "b"}, {"title": "c"}]},
+             {"kind": "venn", "sets": [{"title": "a"}, {"title": "b"}], "overlap": "x"},
+             {"kind": "bars", "items": [{"label": "a", "value": 3}, {"label": "b", "value": 5}]},
+             {"kind": "line", "labels": ["1", "2", "3"], "series": [{"name": "s", "values": [1, 3, 2]}]},
+             {"kind": "process", "items": [{"title": "a"}, {"title": "b"}]}]
+    for i, sp in enumerate(specs):
+        p = render_png(sp, W / f"dg-{i}.png", "fa", None, 1, 800, 400)
+        assert p.exists() and p.stat().st_size > 2000, sp["kind"]
+    return f"{len(specs)} kinds"
+
+
+@test("pptx: build fa deck", has_browser)
+def _():
+    out = sh(S / "build_pptx.py", "slides-fa.json", "deck-fa.pptx")
+    assert "9 slides, RTL" in out, out
+    from pptx import Presentation
+    prs = Presentation(W / "deck-fa.pptx")
+    assert len(prs.slides) == 9 and prs.slides[0].has_notes_slide
+    xml = zipfile.ZipFile(W / "deck-fa.pptx").read("ppt/slides/slide6.xml").decode("utf-8")
+    assert 'descr="timeline' in xml, "diagram alt text missing"
+
+
+@test("pptx: faculty template (4:3, band, logo)", has_browser)
+def _():
+    info = json.loads(sh(S / "template.py", "inspect", "faculty.pptx"))
+    assert info["size_px"] == [1600, 1200] and info["safe_area"]["top"] >= 70, info["safe_area"]
+    sp = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    sp.pop("theme"); sp["template"] = "faculty.pptx"
+    (W / "slides-tpl.json").write_text(json.dumps(sp, ensure_ascii=False))
+    sh(S / "build_pptx.py", "slides-tpl.json", "deck-tpl.pptx")
+    from pptx import Presentation
+    prs = Presentation(W / "deck-tpl.pptx")
+    assert prs.slide_width / prs.slide_height < 1.4 and len(prs.slides) == 9
+
+
+@test("docx: build fa + embed fonts + alt text", has_browser)
+def _():
+    sh(S / "build_docx.py", "doc-fa.json", "doc-fa.docx")
+    sh(S / "fonts.py", "embed-docx", "doc-fa.docx", "--pair", "1")
+    z = zipfile.ZipFile(W / "doc-fa.docx")
+    assert sum(1 for n in z.namelist() if n.endswith(".odttf")) == 4
+    xml = z.read("word/document.xml").decode("utf-8")
+    assert 'descr="' in xml and "<w:bidi/>" in xml
+    out = sh(S / "check.py", "docx", "doc-fa.docx", ok=(0, 1))
+    assert "0 error(s)" in out or "no issues" in out, out
+
+
+@test("office: docx + pptx → PDF, accessibility outline", has_office)
+def _():
+    if not (W / "doc-fa.docx").exists():
+        sh(S / "build_docx.py", "doc-fa.json", "doc-fa.docx")
+    if not (W / "deck-fa.pptx").exists():
+        sh(S / "build_pptx.py", "slides-fa.json", "deck-fa.pptx")
+    sh(S / "to_pdf.py", "doc-fa.docx", "doc-fa.pdf")
+    sh(S / "accessible.py", "doc-fa.pdf", "--spec", "doc-fa.json", ok=(0, 1))
+    toc = fitz().open(W / "doc-fa.pdf").get_toc()
+    assert [t[1] for t in toc][:2] == ["کلیات", "پیدایش رشته"] and toc[0][2] >= 3, toc
+    out = sh(S / "check.py", "pdf", "doc-fa.pdf", ok=(0, 1))
+    assert "0 error(s)" in out, out
+    sh(S / "to_pdf.py", "deck-fa.pptx", "deck-fa-pptx.pdf")
+    assert len(fitz().open(W / "deck-fa-pptx.pdf")) == 9
+
+
+@test("slides PDF: tagged, language, outline", has_browser)
+def _():
+    sh(S / "export_slides.py", "deck-fa/index.html", "deck-fa.pdf", "--spec", "slides-fa.json")
+    r = json.loads(sh(S / "accessible.py", "deck-fa.pdf", "--report"))
+    assert r["tagged"] and r["lang"] == "fa-IR" and r["outline_entries"] == 9, r
+
+
+@test("handouts: notes, 3up, 6up", has_browser)
+def _():
+    pages = {}
+    for lay in ("notes", "3up", "6up"):
+        sh(S / "handout.py", "deck-fa.pdf", "slides-fa.json", f"h-{lay}.pdf", "--layout", lay)
+        pages[lay] = len(fitz().open(W / f"h-{lay}.pdf"))
+    assert pages == {"notes": 9, "3up": 3, "6up": 2}, pages
+    txt = fitz().open(W / "h-notes.pdf")[3].get_text()
+    assert "رکن" in txt or "سه" in txt, "notes text missing"
+    return str(pages)
+
+
+@test("rehearsal pack", has_browser)
+def _():
+    out = sh(S / "rehearsal.py", "slides-fa.json", "rehearsal.docx")
+    assert "10:00 planned" in out and "1 prepared" in out, out
+
+
+@test("cite: APA / IEEE / Chicago / Persian (offline)")
+def _():
+    import cite as C
+    fa = C.normalize_manual({"type": "book", "authors": ["رضاییان، علی"], "year": "1395", "title": "مبانی سازمان و مدیریت",
+                             "publisher": "سمت", "city": "تهران"})
+    assert C.apa(fa) == "رضاییان، علی (۱۳۹۵). مبانی سازمان و مدیریت. تهران: سمت.", C.apa(fa)
+    art = {"type": "article", "authors": [{"family": "Greiner", "given": "Larry E."}], "year": "1972",
+           "title": "Evolution and revolution as organizations grow", "container": "Harvard Business Review",
+           "volume": "50", "issue": "4", "pages": "37-46"}
+    assert C.apa(art) == "Greiner, L. E. (1972). Evolution and revolution as organizations grow. *Harvard Business Review*, *50*(4), 37–46.", C.apa(art)
+    assert C.ieee(art, 1).startswith('[1] L. E. Greiner, "Evolution and revolution as organizations grow," *Harvard'), C.ieee(art, 1)
+    assert C.chicago(art).startswith('Greiner, Larry E. 1972. "Evolution'), C.chicago(art)
+
+
+@test("cite: live DOI lookup", lambda: not QUICK)
+def _():
+    out = sh(S / "cite.py", "doi", "10.1037/0003-066X.59.1.29")
+    assert "Ray, O. (2004)" in out and "*American Psychologist*" in out, out
+
+
+@test("state.py: lifecycle and resume")
+def _():
+    d = W / "proj"; d.mkdir(exist_ok=True)
+    sh(S / "state.py", "init", "--dir", d)
+    sh(S / "state.py", "set", "card.language", "fa", "--dir", d)
+    sh(S / "state.py", "approve", "source", "--note", "pages 11-16", "--dir", d)
+    out = sh(S / "state.py", "show", "--dir", d)
+    assert "← now" in out and "intake" in out.split("← now")[0].splitlines()[-1], out
+
+
+@test("fonts: catalog pair download + css", lambda: not QUICK)
+def _():
+    sh(S / "fonts.py", "css", "--pair", "2", "--dest", "fonts2", "--out", "fonts2.css")
+    css = (W / "fonts2.css").read_text()
+    assert "Manrope" in css and "Estedad" in css and any((W / "fonts2").glob("*.woff2"))
+
+
+# ---------------------------------------------------------------- report
+width = max(len(r[0]) for r in results) if results else 10
+fails = 0
+for name, status, secs, note in results:
+    mark = {"pass": "✓", "skip": "–", "FAIL": "✗"}[status]
+    fails += status == "FAIL"
+    print(f"{mark} {name:<{width}}  {secs:5.1f}s  {note}")
+print(f"\n{sum(r[1] == 'pass' for r in results)} passed, {fails} failed, {sum(r[1] == 'skip' for r in results)} skipped")
+if "--keep" in sys.argv or fails:
+    print(f"work folder: {W}")
+else:
+    shutil.rmtree(W, ignore_errors=True)
+sys.exit(1 if fails else 0)

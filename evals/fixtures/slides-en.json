@@ -1,0 +1,127 @@
+{
+ "lang": "en",
+ "theme": "theme.json",
+ "font_pair": 3,
+ "duration_min": 8,
+ "slides": [
+  {
+   "layout": "cover",
+   "kicker": "Seminar",
+   "title": "Why **organizations** grow in crises",
+   "subtitle": "Greiner's model",
+   "facts": [
+    [
+     "Presenter",
+     "Sam Lee"
+    ],
+    [
+     "Instructor",
+     "Prof. Novak"
+    ]
+   ],
+   "art": {
+    "kind": "cycle",
+    "items": [
+     {
+      "title": "Growth"
+     },
+     {
+      "title": "Crisis"
+     },
+     {
+      "title": "Revolution"
+     }
+    ]
+   },
+   "notes": "Welcome."
+  },
+  {
+   "layout": "diagram",
+   "title": "Where firms sit",
+   "side": [
+    "Young and small",
+    "Old and large"
+   ],
+   "diagram": {
+    "kind": "matrix",
+    "axis_x": "Age",
+    "axis_y": "Size",
+    "x": [
+     "young",
+     "mature"
+    ],
+    "y": [
+     "small",
+     "large"
+    ],
+    "cells": [
+     {
+      "title": "Phase 3"
+     },
+     {
+      "title": "Phase 5"
+     },
+     {
+      "title": "Phase 1"
+     },
+     {
+      "title": "Phase 2"
+     }
+    ],
+    "highlight": 1
+   },
+   "cite": "Greiner, 1972, p. 40",
+   "notes": "Matrix."
+  },
+  {
+   "layout": "diagram",
+   "title": "Share of studies",
+   "diagram": {
+    "kind": "bars",
+    "unit": "%",
+    "highlight": 0,
+    "items": [
+     {
+      "label": "Management",
+      "value": 42
+     },
+     {
+      "label": "Economics",
+      "value": 23
+     },
+     {
+      "label": "Sociology",
+      "value": 18
+     }
+    ]
+   },
+   "cite": "Sample data",
+   "notes": "Bars."
+  },
+  {
+   "layout": "stats",
+   "title": "In numbers",
+   "items": [
+    {
+     "value": "5",
+     "label": "phases",
+     "key": true
+    },
+    {
+     "value": "1972",
+     "label": "published"
+    }
+   ],
+   "cite": "HBR",
+   "notes": "Numbers."
+  },
+  {
+   "layout": "references",
+   "title": "References",
+   "items": [
+    "Greiner, L. E. (1972). Evolution and revolution as organizations grow. *Harvard Business Review*, *50*(4), 37–46."
+   ],
+   "notes": "Refs."
+  }
+ ]
+}

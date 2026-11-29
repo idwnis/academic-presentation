@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>Spine</title>
+<path fill="#111" d="M32 56 Q96 50 122 66 V172 H32 A16 16 0 0 1 16 156 V72 A16 16 0 0 1 32 56 Z"/>
+<path fill="#111" d="M224 56 Q160 50 134 66 V172 H224 A16 16 0 0 0 240 156 V72 A16 16 0 0 0 224 56 Z"/>
+<rect fill="#111" x="16" y="188" width="224" height="16" rx="8"/>
+</svg>

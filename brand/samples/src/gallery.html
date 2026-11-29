@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+:root { --w: 1600px; --h: 920px; }
+body { padding: 64px 72px; }
+header { display: flex; justify-content: space-between; align-items: center; }
+header img { height: 64px; }
+h1 { font-size: 44px; font-weight: 650; letter-spacing: -0.02em; margin-top: 44px; }
+h1 + p { font-size: 30px; font-weight: 600; margin-top: 6px; color: var(--ink-2); }
+.grid { display: grid; grid-template-columns: 980px 1fr; gap: 48px; margin-top: 44px; }
+.slides { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.pages { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-content: start; }
+.span3 { grid-column: span 3; }
+.span2 { grid-column: span 2; }
+</style></head><body>
+<header><img src="../../logo/ap-horizontal.svg" alt="academic presentation"><img src="../../logo/ap-horizontal-fa.svg" alt="ارائهٔ آکادمیک"></header>
+<h1>From the source to the slide</h1>
+<p class="fa" dir="rtl" style="text-align:left">از منبع تا اسلاید</p>
+<div class="grid">
+  <div class="slides">
+    <div class="card"><img src="img/fa-1.png"></div><div class="card"><img src="img/fa-7.png"></div><div class="card"><img src="img/fa-8.png"></div>
+    <div class="label span3">Persian deck, right to left, with Persian digits</div>
+    <div class="card"><img src="img/en-1.png"></div><div class="card"><img src="img/en-2.png"></div><div class="card"><img src="img/en-4.png"></div>
+    <div class="label span3">The same tools in English, left to right</div>
+  </div>
+  <div class="pages">
+    <div class="card"><img src="img/doc-1.png"></div><div class="card"><img src="img/doc-3.png"></div>
+    <div class="label span2">The Word document, exported to PDF</div>
+  </div>
+</div>
+</body></html>

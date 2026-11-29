@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Check what this machine has for the academic-presentation skill. Prints one fix per gap.
+
+  python3 doctor.py
+"""
+import importlib.util
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+ok = lambda m: print(f"  ✓ {m}")      # noqa: E731
+bad = lambda m, fix: print(f"  ✗ {m}  →  {fix}")  # noqa: E731
+
+print(f"Python {platform.python_version()} on {platform.system()}")
+if sys.version_info < (3, 9):
+    bad("Python 3.9+ needed", "install a newer Python")
+
+print("Python packages")
+missing = []
+for mod, pkg in (("fitz", "pymupdf"), ("docx", "python-docx"), ("pptx", "python-pptx"),
+                 ("PIL", "pillow"), ("fontTools", "fonttools"), ("brotli", "brotli")):
+    if importlib.util.find_spec(mod):
+        ok(pkg)
+    else:
+        missing.append(pkg)
+        bad(pkg, f"pip install {pkg}")
+if missing:
+    print(f"    all at once: pip install {' '.join(missing)}")
+
+print("PDF export")
+office = False
+if shutil.which("soffice") or shutil.which("libreoffice") or Path("/Applications/LibreOffice.app").exists():
+    ok("LibreOffice"); office = True
+if platform.system() == "Darwin":
+    for app in ("Microsoft Word", "Microsoft PowerPoint", "Keynote"):
+        if Path(f"/Applications/{app}.app").exists():
+            ok(app); office = True
+if platform.system() == "Windows":
+    ok("Windows: Word/PowerPoint used through COM if installed"); office = True
+if not office:
+    bad("no office suite for .docx/.pptx → PDF", "install LibreOffice, or the user exports PDFs by hand")
+from export_slides import browser  # noqa: E402
+b = browser()
+ok(f"browser for HTML → PDF: {Path(b).name}") if b else bad("no Chrome/Chromium/Edge", "install Chrome or Chromium")
+
+print("OCR (only for scanned sources)")
+if shutil.which("tesseract"):
+    langs = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout.split()
+    ok(f"tesseract ({', '.join(l for l in langs if l in ('fas', 'ara', 'eng', 'urd', 'heb'))})")
+    for l in ("fas", "ara"):
+        if l not in langs:
+            print(f"    · no '{l}' data: add tessdata for {l} if sources are scanned in that language")
+else:
+    bad("tesseract", "brew install tesseract tesseract-lang  |  apt install tesseract-ocr tesseract-ocr-fas")
+
+print("Fonts")
+bundled = HERE.parent / "assets" / "fonts"
+for fam in ("Inter", "Vazirmatn"):
+    (ok if (bundled / fam).exists() else lambda m: bad(m, "re-download the skill"))(f"bundled {fam}")
+try:
+    import urllib.request
+    urllib.request.urlopen("https://raw.githubusercontent.com", timeout=5)
+    ok("network: other font pairs can be downloaded")
+except Exception:
+    print("  · no network: only the bundled Inter + Vazirmatn pair is available")

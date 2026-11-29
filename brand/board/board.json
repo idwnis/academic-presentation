@@ -1,0 +1,37 @@
+{
+  "brand": "academic-presentation",
+  "tagline": "From the source to the slide",
+  "brief": "An agent skill that turns a book or article into a Word/PDF document and a slide deck, in Persian or English, with approval at every step. For students and academics. It should feel scholarly, clear and calm, and work the same right-to-left and left-to-right.",
+  "adjectives": ["scholarly", "clear", "calm", "bilingual"],
+  "criteria": "Success: avoids caps, podiums and projector screens; recognisable at 16 px; one colour works; reads the same in Persian and English.",
+  "industry": "software",
+  "mockups": ["readme", "terminal", "website", "app-icon", "favicon-tab", "social"],
+  "nav": ["Workflow", "Styles", "Install"],
+  "brand_color": "#19324D",
+  "tile_color": "#19324D",
+  "greyscale": false,
+  "final": true,
+  "deck_title": "final identity",
+  "concepts": [
+    {
+      "name": "Open book",
+      "symbol": "../logo/ap-symbol.svg",
+      "lockup": "../logo/ap-horizontal.svg",
+      "stacked": "../logo/ap-stacked.svg",
+      "symbol_on_tile": "../logo/ap-symbol-reversed.svg",
+      "symbol_on_dark": "../logo/ap-symbol-reversed.svg",
+      "lockup_on_dark": "../logo/ap-horizontal-reversed.svg",
+      "stacked_on_dark": "../logo/ap-stacked-reversed.svg",
+      "stacked_on_tile": "../logo/ap-stacked-reversed.svg",
+      "idea": "An open book standing on a progress bar: the source becomes the deck.",
+      "rationale": [
+        "Book and bar together have a slide's proportions; the bar is the deck's progress bar",
+        "Symmetric, so the same mark serves right-to-left and left-to-right",
+        "Navy from the skill's Modern Academic style; firoozeh (Persian turquoise) for the bar",
+        "A separate small-size drawing keeps the spine open at 16 px"
+      ]
+    }
+  ],
+  "recommendation": "Use the horizontal lockup in English contexts and the Persian lockup (symbol on the right) in Persian ones; the symbol alone for icons and favicons.",
+  "next_steps": ["Trademark search before public use", "Set samples/social-card.png as the repository social preview"]
+}

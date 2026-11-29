@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>Dog-ear slide</title>
+<path fill="#111" d="M32 56 H180 L240 116 V184 A16 16 0 0 1 224 200 H32 A16 16 0 0 1 16 184 V72 A16 16 0 0 1 32 56 Z"/>
+<path fill="#fff" d="M168 56 V108 A20 20 0 0 0 188 128 H240"/>
+<path fill="#111" d="M184 52 L244 112 H196 A12 12 0 0 1 184 100 Z" transform="translate(-4 4)"/>
+</svg>

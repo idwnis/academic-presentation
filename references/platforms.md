@@ -1,0 +1,41 @@
+# Running this skill in different agents
+
+The skill is plain files: `SKILL.md`, references, and Python 3 scripts. It follows the open Agent Skills format (a `SKILL.md` with `name` and `description` frontmatter), so any agent that reads skills can use it. Where an agent has no skills system, point it at `SKILL.md` as instructions.
+
+## Install locations
+
+| Agent | Folder | Notes |
+|-------|--------|-------|
+| Claude Code | `~/.claude/skills/academic-presentation` (personal) or `<project>/.claude/skills/` | invoked by description match or `/academic-presentation` |
+| Claude.ai / Claude desktop | upload the zip (Settings → Capabilities → Skills) | the zip comes from `install.sh --zip` |
+| OpenAI Codex CLI | `~/.codex/skills/academic-presentation` or `~/.agents/skills/` | `agents/openai.yaml` carries display metadata |
+| Gemini CLI | `~/.gemini/skills/academic-presentation` (some setups: `~/.gemini/config/skills`) or `~/.agents/skills/` | |
+| GitHub Copilot CLI / VS Code agents | `~/.agents/skills/` or `<project>/.github/skills/` | |
+| Cursor, Windsurf, others | add a rule: "For presentations follow `<path>/SKILL.md`" | |
+
+`bash install.sh` symlinks the folder into every location that exists on the machine.
+
+## Capability mapping
+
+| SKILL.md says | Claude Code | Codex | Gemini CLI | No such tool |
+|---------------|-------------|-------|------------|--------------|
+| ask the user (gate) | AskUserQuestion | plain message, then stop | plain message, then stop | numbered message, then end the turn |
+| search the web | WebSearch / web-fetch agent | web search tool, if enabled | GoogleSearch tool | ask the user for the source, links and logo |
+| read a file | Read | shell `cat`/scripts | ReadFile | the user pastes the text |
+| run a script | Bash | shell | run_shell_command | give the user the exact command |
+| show an image | Read the PNG / SendUserFile | open the file | ReadFile on the image | tell the user the path |
+| present the deck | Browser preview / artifact | open the file | open the file | path + "open in a browser" |
+
+## Requirements
+
+- Python 3.9+ with: `pymupdf`, `python-docx`, `python-pptx`, `pillow`, `fonttools`, `brotli` (for woff2). Install with `pip install pymupdf python-docx python-pptx pillow fonttools brotli`, and ask before installing.
+- For PDF export: LibreOffice, or Microsoft Word/PowerPoint (macOS or Windows), and Chrome/Chromium/Edge for the HTML deck.
+- Optional: `tesseract` with `fas`/`ara` language data for scanned sources.
+
+Check at the start of stage 5 with `python3 <skill>/scripts/doctor.py`. It prints what is present and the one command for each missing piece.
+
+## Sandboxes
+
+- No network: the bundled Inter + Vazirmatn still work. Other font pairs, web search and the logo need the user to supply the files.
+- No office suite: deliver the .docx/.pptx and ask the user to export the PDF. The HTML deck PDF still works with any Chromium.
+- Read-only home folder: set `XDG_CACHE_HOME` to a writable folder for the font cache.

@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- academic-presentation · impress.js shell (use only when the user picked impress.js)
+     Paste the same <section class="slide …"> blocks used in index.html inside #impress.
+     Steps without data-x/data-y are laid out automatically in reading direction,
+     with a gentle rise for section dividers. Hand-set data-x/y/z/rotate to choreograph. -->
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1024">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="impress-mode impress-not-supported">
+
+<div id="impress" data-width="1600" data-height="900" data-transition-duration="900">
+  <!-- SLIDES HERE -->
+</div>
+
+<script src="lib/impress.js"></script>
+<script>
+(function () {
+  var rtl = document.documentElement.dir === "rtl";
+  var steps = document.querySelectorAll("#impress > section");
+  var x = 0, y = 0;
+  Array.prototype.forEach.call(steps, function (s, i) {
+    s.classList.add("step");
+    if (!s.hasAttribute("data-x")) {
+      if (s.classList.contains("divider")) { y -= 300; }
+      s.setAttribute("data-x", String((rtl ? -1 : 1) * x));
+      s.setAttribute("data-y", String(y));
+      x += 1900;
+    }
+  });
+  var api = impress();
+  api.init();
+  // impress.js hardwires → as "next"; in an RTL deck the arrow pointing toward the next slide is ←
+  if (rtl) {
+    ["keydown", "keyup"].forEach(function (type) {
+      document.addEventListener(type, function (e) {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.stopImmediatePropagation(); e.preventDefault();
+        if (type === "keyup") (e.key === "ArrowLeft" ? api.next : api.prev)();
+      }, true);
+    });
+  }
+})();
+</script>
+</body>
+</html>

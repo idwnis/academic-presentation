@@ -1,0 +1,4 @@
+interface:
+  display_name: "Academic Presentation"
+  short_description: "From an approved source to a Word/PDF handout and styled slides (HTML, impress.js, PowerPoint, Google Slides, Keynote), RTL-ready"
+  default_prompt: "Use $academic-presentation to make a class presentation from my source."
