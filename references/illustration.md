@@ -50,7 +50,9 @@ Each deck gets visuals that belong to its topic. The default is **SVG illustrati
 When the user picks photos, or one slide needs a real thing (a building, an instrument, a historical figure, a place):
 1. `find_images.py search "<concrete English words>" --out source/images` searches Openverse and Wikimedia Commons for openly licensed photos (CC0, public domain, CC BY, CC BY-SA; non-commercial and no-derivatives licences are left out). Use concrete nouns, not abstractions: "assembly line workers 1950s", not "efficiency".
 2. Show the user `source/images/candidates.png` (numbered thumbnails with size and licence) and ask which to use. ⛔ Download nothing before they pick.
-3. `find_images.py get <numbers> --out source/images` downloads them, checks that they are real images, records each in `credits.json`, and warns when a source served a smaller copy than it listed (fine beside text, too soft for a full-slide photo).
+   Searching for several slides? Give each search its own folder (`--out source/images/<topic>`, e.g. `source/images/archive`, `source/images/dashboard`): a second search into the same folder replaces the first one's `candidates.json` and `candidates.png`.
+3. `find_images.py get <numbers> --out source/images` (the same folder as the search) downloads them,
+ checks that they are real images, records each in `credits.json`, and warns when a source served a smaller copy than it listed (fine beside text, too soft for a full-slide photo).
 4. Put the credit on the slide: `"visual": {"image": "source/images/02-….jpg", "credit": "<credit line from get>"}`. The deck shows it as a small label on the photo. `find_images.py credits --lang fa` lists them all for a credits slide or the document's last page.
 
 Never use a photo without its licence, never take images from a search engine's results page, and never generate a fake photo of a real person, place or event.

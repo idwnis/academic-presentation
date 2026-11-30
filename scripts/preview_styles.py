@@ -13,8 +13,9 @@ Writes previews/style-<id>.html, previews/style-<id>.png (1600×900) and preview
 Needs Chrome/Chromium/Edge for the screenshots; without one, open the .html files instead.
 """
 import argparse
-import html
 import json
+import re
+
 import shutil
 import subprocess
 import sys
@@ -37,17 +38,20 @@ def theme_css(style_id, logo):
     return s, t
 
 
-def page(card, s, t, pair, fonts_css, logo_rel):
+def cover_html(card, t, logo_rel, logo_src):
+    """the cover exactly as build_html.py draws it (marker term, top line, logo once, long-title sizes)"""
+    from build_html import HtmlDeck
+    deck = HtmlDeck({"lang": card.get("lang", "en")}, Path("."), Path("."), "carousel")
+    deck.logo, deck.theme = logo_rel, t
+    deck.logo_plate = bool(logo_rel) and S.logo_needs_plate(logo_src, t)
+    s = {k: card[k] for k in ("top_line", "kicker", "title", "subtitle", "facts", "institute", "faculty") if card.get(k)}
+    sec = deck.cover({"layout": "cover", **s})
+    return re.sub(r"^<section[^>]*>|</section>$", "", sec)
+
+
+def page(card, s, t, pair, fonts_css, logo_rel, logo_src=None):
     lang = card.get("lang", "en")
     d = "rtl" if lang.split("-")[0] in RTL else "ltr"
-    e = lambda x: html.escape(str(x))  # noqa: E731
-    facts = "".join(f"<div><dt>{e(k)}</dt><dd>{e(v)}</dd></div>" for k, v in card.get("facts", []))
-    inst = ""
-    if card.get("institute"):
-        img = f'<img src="{logo_rel}" alt="">' if logo_rel else ""
-        inst = f'<div class="inst">{img}<div><strong>{e(card["institute"])}</strong><span>{e(card.get("faculty", ""))}</span></div></div>'
-    art = f'<img src="{logo_rel}" alt="" style="max-width:60%;max-height:60%">' if logo_rel else ""
-    art_bg = "var(--raised)" if logo_rel else "var(--panel)"
     return f"""<!doctype html><html lang="{lang}" dir="{d}"><head><meta charset="utf-8">
 <style>{fonts_css}</style>
 <link rel="stylesheet" href="_deck/style.css">
@@ -60,14 +64,8 @@ body {{ overflow:hidden; background:var(--paper); }}
 .slide {{ position:relative; width:1600px; height:900px; border-radius:0; transition:none; }}
 .a {{ opacity:1; transform:none; }}
 .mark {{ background-size:100% .14em; }}
-.cover-art {{ background:{art_bg}; }}
 </style></head><body>
-<section class="slide"><div class="cover"><div class="cover-text">
-<span class="kicker">{e(card.get('kicker', ''))}</span>
-<h1>{e(card.get('title', ''))}</h1>
-<p class="lead" style="color:var(--ink-2)">{e(card.get('subtitle', ''))}</p>
-<dl class="facts">{facts}</dl>{inst}
-</div><div class="cover-art">{art}</div></div></section>
+<section class="slide">{cover_html(card, t, logo_rel, logo_src)}</section>
 </body></html>"""
 
 
@@ -82,7 +80,7 @@ def main():
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     shutil.copytree(DECK, out / "_deck", dirs_exist_ok=True)
-    logo_rel = None
+    logo_rel = src = None
     if card.get("logo"):
         src = (card_path.parent / card["logo"]).resolve()
         if src.exists():
@@ -98,7 +96,7 @@ def main():
         F.cmd_css(argparse.Namespace(quiet=True, pair=pid, dest=str(fdir), out=str(css_path)))
         fonts_css = css_path.read_text(encoding="utf-8")
         hp = out / f"style-{sid}.html"
-        hp.write_text(page(card, s, t, F.pair(pid), fonts_css, logo_rel), encoding="utf-8")
+        hp.write_text(page(card, s, t, F.pair(pid), fonts_css, logo_rel, src), encoding="utf-8")
         if exe:
             png = out / f"style-{sid}.png"
             subprocess.run([exe, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=1600,900",

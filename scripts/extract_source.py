@@ -130,8 +130,49 @@ def ocr_language(texts, given):
     missing = [l for l in given.split("+") if l not in have]
     if missing:
         return None, (f"tesseract has no '{'+'.join(missing)}' language data (OCR with the wrong language "
-                      "returns garbage): install it, or use a dedicated OCR skill such as per-ocr")
+                      f"returns garbage).\n{install_hint(missing)}")
     return given, None
+
+
+def tessdata_dir():
+    """where this tesseract looks for .traineddata (first line of --list-langs names it)"""
+    if not shutil.which("tesseract"):
+        return None
+    r = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True)
+    m = re.search(r'"([^"]+)"', (r.stdout + r.stderr).splitlines()[0] if (r.stdout + r.stderr) else "")
+    return m.group(1).rstrip("/\\") if m else None
+
+
+
+def install_hint(langs):
+    """the exact commands that add tesseract language data on this machine"""
+    langs = [l for l in langs if l]
+    lines = ["  To add it:"]
+    if sys.platform == "darwin":
+        lines.append("    brew install tesseract-lang            # every language, including fas and ara")
+    elif shutil.which("apt"):
+        lines.append("    sudo apt install " + " ".join(f"tesseract-ocr-{l}" for l in langs))
+    elif shutil.which("dnf"):
+        lines.append("    sudo dnf install " + " ".join(f"tesseract-langpack-{l}" for l in langs))
+    d = tessdata_dir()
+    for l in langs:
+        url = f"https://github.com/tesseract-ocr/tessdata_best/raw/main/{l}.traineddata"
+        lines.append(f'    curl -L -o "{d or "<tessdata folder>"}/{l}.traineddata" {url}')
+    lines.append("  (ask the user before installing anything). Meanwhile --dump-images <dir> saves the scanned pages as "
+                 "images for a multimodal agent to read, or use a dedicated OCR skill such as per-ocr.")
+    return "\n".join(lines)
+
+
+def dump_page(pdf, index, dest, label):
+    """one scanned page as a 200 DPI PNG, for an agent that can read images to transcribe"""
+    try:
+        import pymupdf as fitz  # PyMuPDF ≥ 1.24
+    except ImportError:
+        import fitz
+    dest.mkdir(parents=True, exist_ok=True)
+    png = dest / f"page-{label:03d}.png" if isinstance(label, int) else dest / f"page-{label}.png"
+    fitz.open(pdf)[index - 1].get_pixmap(dpi=200).save(png)
+    return png
 
 
 def ocr_page(pdf, index, lang):
@@ -197,6 +238,13 @@ def from_pdf(path, args):
             if o:
                 t = o
                 ocred.append(p)
+            if getattr(args, "dump_images", None):
+                off = getattr(args, "offset", None)
+                png = dump_page(path, p, Path(args.dump_images), p + off if off is not None else p)
+                args.dumped.append((p, png))
+                if not o:          # no text layer and no OCR: say so in the extract, where check.py source reads
+                    t = (f"[scanned page without text: transcribe it from {png} word for word, and ask the user to "
+                         "spot-check names, numbers and quotations]")
         out.append((p, normalize(t)))
     return out, scanned, ocred
 
@@ -328,8 +376,13 @@ def main():
     ap.add_argument("--printed", action="store_true")
     ap.add_argument("--out")
     ap.add_argument("--ocr-lang", default=None)
+    ap.add_argument("--dump-images", metavar="DIR", default=None,
+                    help="save each scanned page of the range as a 200 DPI PNG in DIR (for a multimodal agent to "
+                         "read when tesseract lacks the language, or to proofread the OCR)")
     ap.add_argument("--save-dir", default=None, help="where a URL source is saved (default: next to --out, or ./source)")
     args = ap.parse_args()
+    args.dumped = []
+
     if re.match(r"https?://", args.source):
         save = args.save_dir or (Path(args.out).parent if args.out else Path("source"))
         src = fetch(args.source, save)
@@ -370,9 +423,18 @@ def main():
         if ocred:
             print(f"OCR ran on: {ocred} (tesseract, -l {args.ocr_lang}). Proofread names, numbers and terms.", file=sys.stderr)
         missing = sorted(set(scanned) - set(ocred))
-        if missing:
-            print(f"! no text for {missing}: install tesseract with the language pack, "
-                  "or use a dedicated OCR skill (e.g. per-ocr for Persian) if one is available.", file=sys.stderr)
+        if missing and not args.dumped:
+            print(f"! no text for {missing}: install tesseract with the language pack, rerun with --dump-images "
+                  "source/scans to read the pages as images, or use a dedicated OCR skill (e.g. per-ocr for Persian) "
+                  "if one is available.", file=sys.stderr)
+        if args.dumped:
+            print(f"page images for {len(args.dumped)} scanned page(s) in {args.dump_images}/ "
+                  f"({', '.join(p.name for _, p in args.dumped[:6])}{' …' if len(args.dumped) > 6 else ''}).", file=sys.stderr)
+            if missing:
+                print(f"! pages {missing} have no text: read each image, write its text word for word into the extract "
+                      "under its === page === line (replacing the placeholder), and tell the user these pages need a "
+                      "spot-check of names, numbers and quotations", file=sys.stderr)
+
 
 
 if __name__ == "__main__":

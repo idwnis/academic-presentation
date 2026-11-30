@@ -54,9 +54,12 @@ print("OCR (only for scanned sources)")
 if shutil.which("tesseract"):
     langs = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout.split()
     ok(f"tesseract ({', '.join(l for l in langs if l in ('fas', 'ara', 'eng', 'urd', 'heb'))})")
-    for l in ("fas", "ara"):
-        if l not in langs:
-            print(f"    · no '{l}' data: add tessdata for {l} if sources are scanned in that language")
+    absent = [l for l in ("fas", "ara") if l not in langs]
+    if absent:
+        print(f"    · no {' / '.join(absent)} data: scanned Persian/Arabic sources can't be OCRed here")
+        from extract_source import install_hint
+        print("  " + install_hint(absent).replace("\n", "\n  "))
+
 else:
     bad("tesseract", "brew install tesseract tesseract-lang  |  apt install tesseract-ocr tesseract-ocr-fas")
 
@@ -64,12 +67,32 @@ print("Fonts")
 bundled = HERE.parent / "assets" / "fonts"
 for fam in ("Inter", "Vazirmatn"):
     (ok if (bundled / fam).exists() else lambda m: bad(m, "re-download the skill"))(f"bundled {fam}")
-try:
+
+
+def reachable(url):
+    """any HTTP answer (even 404) means the host is reachable; only a connection failure or timeout does not.
+    Some networks are slow to the first TLS handshake, so one retry with a longer timeout"""
+    import urllib.error
     import urllib.request
-    urllib.request.urlopen("https://raw.githubusercontent.com", timeout=5)
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "academic-presentation-doctor/1.0"})
+    for t in (6, 12):
+        try:
+            urllib.request.urlopen(req, timeout=t)
+            return True
+        except urllib.error.HTTPError:
+            return True
+        except Exception:
+            continue
+    return False
+
+
+hosts = ("https://raw.githubusercontent.com/", "https://github.com/", "https://fonts.google.com/")
+if any(reachable(h) for h in hosts):
     ok("network: other font pairs can be downloaded")
-except Exception:
-    print("  · no network: only the bundled Inter + Vazirmatn pair is available (no Hebrew pair, no code font)")
+else:
+    print("  · no network to GitHub or Google Fonts: only the bundled Inter + Vazirmatn pair is available "
+          "(no Hebrew pair, no code font)")
+
 
 # ---------- what works here ----------
 from export_slides import browser as _browser  # noqa: E402

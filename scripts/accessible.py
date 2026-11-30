@@ -50,15 +50,27 @@ def words(s):
     return {w for w in s.split() if len(w) > 1}
 
 
+BACKUP = {"fa": "پیوست", "ur": "ضمیمہ", "ps": "ضمیمه", "ar": "ملحق", "he": "נספח"}
+
+
 def outline_slides(spec, n_pages):
-    toc = []
+    """one bookmark per slide; backup slides ("backup": true) gather under one Backup / پیوست bookmark"""
+    toc, in_backup = [], False
+    label = BACKUP.get(str(spec.get("lang", "en")).split("-")[0], "Backup")
     for i, s in enumerate(spec["slides"][:n_pages], 1):
         title = plain(s.get("title") or s.get("nav") or s.get("kicker") or s.get("text", "")[:60]) or f"{i}"
+        if s.get("backup"):
+            if not in_backup:
+                toc.append([1, label, i])
+                in_backup = True
+            toc.append([2, title, i])
+            continue
         level = 1 if s["layout"] in ("cover", "divider") else 2
         if not toc and level == 2:
             level = 1
         toc.append([level, title, i])
     return toc
+
 
 
 def outline_doc(spec, doc):

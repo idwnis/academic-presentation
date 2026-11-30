@@ -122,7 +122,8 @@ class Deck:
         self.blank = self.prs.slide_layouts[6] if len(self.prs.slide_layouts) > 6 else self.prs.slide_layouts[-1]
         self.count = 0
         self.total = len(spec["slides"])
-        self.fit = Fit(self.font, office=True)
+        self._fits = {}
+        self.fit = self.fit_for(self.font)
         self.issues = []          # (slide, level, message): text that had to shrink, or still does not fit
 
     # ---------- helpers ----------
@@ -161,26 +162,34 @@ class Deck:
         """design px → points (UNIT changes with a template's slide size)"""
         return n * UNIT / 12700
 
-    def need(self, content, size, w, line=None, after=0, bold=False):
-        """height in design px that this text needs in a box w px wide"""
+    def fit_for(self, font=None):
+        """the text measurer for a font pair (titles use the heading pair, which can be wider than the body's)"""
+        font = tuple(font or self.font)
+        if font not in self._fits:
+            self._fits[font] = Fit(font, office=True)
+        return self._fits[font]
+
+    def need(self, content, size, w, line=None, after=0, bold=False, font=None):
+        """height in design px that this text needs in a box w px wide (**bold** runs measured as bold)"""
         items = content if isinstance(content, list) else [content]
         items = [self.loc(i) for i in items]
-        h_pt = self.fit.height(items, size * TYPE_SCALE, self.pt(w), line or 1.0, after, bold)
+        h_pt = self.fit_for(font).height(items, size * TYPE_SCALE, self.pt(w), line or 1.0, after, bold)
         return h_pt / self.pt(1)
 
     def note(self, level, msg):
         self.issues.append((self.count, level, msg))
 
-    def shrink(self, content, size, w, h, line=None, after=0, bold=False, floor=None):
-        """largest size ≤ size (down to the floor) at which the text fits h; reports what it did"""
+    def shrink(self, content, size, w, h, line=None, after=0, bold=False, floor=None, font=None):
+        """largest size ≤ size (down to the floor) at which the text fits h; reports what it did. Fits at h
+        exactly: check.py pptx measures the same way and allows no slack"""
         floor = floor or (min(size, max(14, round(size * 0.8))) if size >= 16 else size)
         s = size
-        while s > floor and self.need(content, s, w, line, after, bold) > h * 1.02:
+        while s > floor and self.need(content, s, w, line, after, bold, font) > h:
             s -= 1
-        snippet = re.sub(r"\s+", " ", str(content if not isinstance(content, list) else content[0]))[:40]
-        if self.need(content, s, w, line, after, bold) > h * 1.02:
+        snippet = re.sub(r"\s+", " ", str(content if not isinstance(content, list) else content[0]).replace("**", ""))[:40]
+        if self.need(content, s, w, line, after, bold, font) > h:
             self.note("error", f"text does not fit even at {s}px: «{snippet}…» needs "
-                               f"{self.need(content, s, w, line, after, bold):.0f}px, has {h:.0f}px. Shorten it or split the slide")
+                               f"{self.need(content, s, w, line, after, bold, font):.0f}px, has {h:.0f}px. Shorten it or split the slide")
         elif s < size:
             self.note("info", f"shrunk {size}px → {s}px to fit: «{snippet}…»")
         return s
@@ -188,7 +197,7 @@ class Deck:
     def text(self, slide, x, y, w, h, content, size=20, color=None, bold=False, font=None,
              align=None, anchor="top", line=None, after=0, fit=True):
         if fit and content:
-            size = self.shrink(content, size, w, h, line, after, bold)
+            size = self.shrink(content, size, w, h, line, after, bold, font=font)
         tb = slide.shapes.add_textbox(px(self.X(x, w)), px(y), px(w), px(h))
         tf = tb.text_frame
         tf.word_wrap = True
@@ -311,6 +320,25 @@ class Deck:
                       v["credit"], size=10, color="#FFFFFF", fit=False)
         return True
 
+    def logo_pic(self, slide, x, y, height, center_w=None):
+        """the institute logo at design (x, y), `height` tall (centred in center_w when given). On a dark style a
+        logo with an opaque light background gets a light plate behind it (styles.logo_needs_plate)"""
+        import styles as S
+        path = self.base / self.spec["logo"]
+        plate = S.logo_needs_plate(path, self.t)
+        pad = max(6, round(height * 0.12)) if plate else 0
+        if plate:
+            box = self.box(slide, 0, 0, 10, 10, "#FFFFFF", radius=max(4, self.t.get("radius", 20) // 2))
+        pic = slide.shapes.add_picture(str(path), 0, 0, height=px(height))
+        w = to_px(pic.width)
+        if center_w is not None:
+            x = x + (center_w - w) / 2
+        pic.left, pic.top = px(self.X(x, w)), px(y)
+        if plate:
+            box.left, box.top = px(self.X(x - pad, w + 2 * pad)), px(y - pad)
+            box.width, box.height = px(w + 2 * pad), px(height + 2 * pad)
+        return w
+
     def mark(self, slide):
         """start of one reveal step: shapes added after this belong to it (see reveal())"""
         self._steps.append(len(slide.shapes))
@@ -360,8 +388,15 @@ class Deck:
         else:
             sld.append(node)
 
+    BACKUP = {"fa": "پ", "ur": "پ", "ps": "پ", "ar": "ملحق ", "he": "נ"}
+
     def new(self, s, background=None, kind="content"):
         self.count += 1
+        if s.get("backup"):            # backup slides (after the closing) number B1, B2…, outside the main count
+            self.backup_no = getattr(self, "backup_no", 0) + 1
+        else:
+            self.main_no = getattr(self, "main_no", 0) + 1
+        self._backup = bool(s.get("backup"))
         self._steps, self._end = [], None
         if self.tpl:
             slide = self.prs.slides.add_slide(self.layout_for(kind))
@@ -416,7 +451,12 @@ class Deck:
             self.drop_empty_placeholders(slide)
             if self.B < H - 40:          # the template owns the footer band (logo, number); stay out of it
                 return
-        n = f"{self.loc(f'{self.count:02d}')} / {self.loc(f'{self.total:02d}')}"
+        if getattr(self, "_backup", False):
+            n = self.BACKUP.get(self.primary, "B") + self.loc(str(self.backup_no))
+            n = n if not self.digits else re.sub(r"\d", lambda m: self.digits[int(m.group())], n)
+        else:
+            n = f"{self.loc(f'{self.main_no:02d}')} / {self.loc(f'{self.total:02d}')}"
+
         self.text(slide, W - 72 - 200, self.B - 56, 200, 24, n, size=10, color=color or self.t["ink3"],
                   align=None)
 
@@ -434,9 +474,15 @@ class Deck:
             self.text(slide, 72, y, min(1300, width), 28, s["kicker"], size=11, color=self.t["ink3"])
             y += 36
         if s.get("title"):
-            self.text(slide, 72, y, width, 110, s["title"], size=32, font=self.hfont, line=1.15)
-            y += 120
+            # two lines at 32px is the design; a long title may take a third line (pushing the content down)
+            # before it starts to shrink, rather than running into the content below
+            th = 110
+            if self.need(s["title"], 32, width, 1.15, font=self.hfont) > th:
+                th = min(165, self.need(s["title"], 32, width, 1.15, font=self.hfont) + 4)
+            self.text(slide, 72, y, width, th, s["title"], size=32, font=self.hfont, line=1.15)
+            y += th + 10
         return y
+
 
     # ---------- layouts ----------
     def cover(self, s):
@@ -457,19 +503,20 @@ class Deck:
             self.text(sl, 290, fy - 2, tx_w - 220, 32, value, size=14)
             fy += 40
         logo = self.spec.get("logo")
+        vis = s.get("visual") or (s.get("art") if isinstance(s.get("art"), (str,)) or (isinstance(s.get("art"), dict) and (s["art"].get("svg") or s["art"].get("image"))) else None)
         if s.get("institute"):
             ix = 72
-            if logo and (self.base / logo).exists():
-                pic = sl.shapes.add_picture(str(self.base / logo), px(self.X(72, 64)), px(self.B - 72 - 72), height=px(72))
-                ix = 72 + int(pic.width / 7620) + 16
+            if logo and (self.base / logo).exists() and vis:
+                # the logo appears small beside the institute only when the panel carries a picture instead of it
+                ix = 72 + self.logo_pic(sl, 72, self.B - 72 - 72, 72) + 16
             self.text(sl, ix, self.B - 72 - 70, 700, 34, s["institute"], size=13, bold=True)
             if s.get("faculty"):
                 self.text(sl, ix, self.B - 72 - 34, 700, 30, s["faculty"], size=11, color=self.t["ink3"])
         # the cover's one rich moment: a panel carrying the logo large. Logos are usually drawn for
         # light paper, so the panel is the raised tone when there is a logo, the dark panel otherwise.
         has_logo = bool(logo and (self.base / logo).exists())
-        vis = s.get("visual") or (s.get("art") if isinstance(s.get("art"), (str,)) or (isinstance(s.get("art"), dict) and (s["art"].get("svg") or s["art"].get("image"))) else None)
         if vis:
+
             is_photo = not (isinstance(vis, dict) and vis.get("svg")) and not str(vis).lower().endswith(".svg")
             if not is_photo:
                 self.box(sl, 1000, 64, 528, self.B - 128, self.t["raised"])
@@ -478,9 +525,7 @@ class Deck:
             return
         self.box(sl, 1000, 64, 528, self.B - 128, self.t["raised"] if has_logo else self.t["panel"])
         if logo and (self.base / logo).exists():
-            pic = sl.shapes.add_picture(str(self.base / logo), 0, 0, height=px(300))
-            pic.left = px(self.X(1000 + (528 - int(pic.width / 7620)) / 2, int(pic.width / 7620)))
-            pic.top = px(64 + (self.B - 128 - 300) / 2)
+            self.logo_pic(sl, 1000, 64 + (self.B - 128 - 300) / 2, 300, center_w=528)
 
     def agenda(self, s):
         sl = self.new(s)
@@ -543,10 +588,14 @@ class Deck:
         sl = self.new(s, self.t["panel"])
         n = str(s.get("number", 1)) if self.digits else f"{s.get('number', 1):02d}"   # no leading zero in native digits
         tw = 820 if s.get("visual") else 1400
-        self.text(sl, 72, 220, 600, 200, self.loc(n), size=96, color=self.t["onPanel2"])
-        self.text(sl, 72, 440, tw, 120, s.get("title", ""), size=40, color=self.t["onPanel"], font=self.hfont)
+        # a long section title (narrow beside a picture) takes the lines it needs; the number moves up to make room
+        th = max(120, min(260, self.need(s.get("title", ""), 40, tw, font=self.hfont) + 6))
+        ty = 440 - (th - 120) / 2
+        self.text(sl, 72, ty - 220, 600, 200, self.loc(n), size=96, color=self.t["onPanel2"])
+        self.text(sl, 72, ty, tw, th, s.get("title", ""), size=40, color=self.t["onPanel"], font=self.hfont)
         if s.get("subtitle"):
-            self.text(sl, 72, 570, tw, 80, s["subtitle"], size=18, color=self.t["onPanel2"])
+            self.text(sl, 72, ty + th + 10, tw, 80, s["subtitle"], size=18, color=self.t["onPanel2"])
+
         self.visual(sl, s.get("visual"), 968, 130, 560, 640, panel=True)
         self.pageno(sl, self.t["onPanel2"])
 
@@ -825,7 +874,8 @@ class Deck:
             self.text(sl, 990, top + 56, 488, 400, s["closing"], size=28, color=self.t["onPanel"], font=self.hfont, line=1.25)
         logo = self.spec.get("logo")
         if logo and (self.base / logo).exists():
-            sl.shapes.add_picture(str(self.base / logo), px(self.X(990, 48)), px(self.B - 64 - 48 - 40), height=px(48))
+            self.logo_pic(sl, 990, self.B - 64 - 48 - 40, 48)
+
         self.pageno(sl)
 
     def questions(self, s):
@@ -865,10 +915,92 @@ class Deck:
         self.text(sl, 72, y, 1456, self.B - y - 100, s["items"], size=13, color=self.t["ink2"], line=1.3, after=10)
         self.pageno(sl)
 
+    # ---------- pagination ----------
+    CONT = {"fa": "(ادامه)", "ur": "(جاری)", "ps": "(ادامه)", "ar": "(تابع)", "he": "(המשך)"}
+
+    def header_bottom(self, s, width=1400):
+        """the y where content starts under this slide's header (what header() returns), without drawing"""
+        y = max(64, self.top + 40)
+        if self.tpl:
+            return y + 140
+        if s.get("kicker"):
+            y += 36
+        if s.get("title"):
+            th = 110
+            if self.need(s["title"], 32, width, 1.15, font=self.hfont) > th:
+                th = min(165, self.need(s["title"], 32, width, 1.15, font=self.hfont) + 4)
+            y += th + 10
+        return y
+
+    def continued(self, s, k, **extra):
+        """continuation slide k (1-based) of a slide that was split: same title + (cont.), no repeated notes"""
+        mark = self.CONT.get(self.primary, "(cont.)")
+        c = {**s, **extra}
+        if k > 1:
+            c["title"] = f"{s.get('title', '')} {mark}".strip()
+            c["notes"] = mark
+            c.pop("reveal", None)
+        return c
+
+    def chunks(self, items, fits):
+        """split items greedily: each chunk is the longest run for which fits(chunk) is true (at least one item)"""
+        out, cur = [], []
+        for it in items:
+            if cur and not fits(cur + [it]):
+                out.append(cur)
+                cur = []
+            cur.append(it)
+        if cur:
+            out.append(cur)
+        return out
+
+    def paginate(self, slides):
+        """long references, glossaries and tables continue on further slides (PowerPoint has no scrolling and
+        no auto-fit we can rely on), with the title marked (cont.) and a table's header row repeated"""
+        out = []
+        for s in slides:
+            lay = s.get("layout")
+            if s.get("paginate") is False or lay not in ("references", "glossary", "table"):
+                out.append(s)
+                continue
+            if lay == "references":
+                y = self.header_bottom(s) + 8
+                room = self.B - y - 100
+                parts = self.chunks(s["items"], lambda c: self.need(c, 13, 1456, 1.3, 10) <= room)
+                out += [self.continued(s, k, items=p) for k, p in enumerate(parts, 1)]
+            elif lay == "glossary":
+                y0 = self.header_bottom(s) + 8
+                per = max(1, 2 * int((self.B - 40 - y0) / 56))
+                items = s["items"]
+                parts = [items[i:i + per] for i in range(0, len(items), per)]
+                out += [self.continued(s, k, items=p) for k, p in enumerate(parts, 1)]
+            else:
+                header, rows = s.get("header", []), s.get("rows", [])
+                if not rows:
+                    out.append(s)
+                    continue
+                nc = len(header or rows[0])
+                colw = 1456 / nc - 32
+                y = self.header_bottom(s) + 8
+                room = self.B - (110 if s.get("cite") else 70) - y
+
+                def row_h(r, bold_all=False):
+                    return max(self.need(str(v), 12, colw, bold=bold_all or j == 0) for j, v in enumerate(r)) + 16
+                head_h = row_h(header, True) if header else 0
+                parts = self.chunks(rows, lambda c: head_h + sum(row_h(r) for r in c) <= room)
+                out += [self.continued(s, k, rows=p) for k, p in enumerate(parts, 1)]
+        return out
+
     def build(self, out):
         if not self.spec.get("slides"):
             raise SystemExit("the spec has no slides")
-        for s in self.spec["slides"]:
+        slides = self.paginate(self.spec["slides"])
+        if len(slides) > len(self.spec["slides"]):
+            print(f"· {len(slides) - len(self.spec['slides'])} continuation slide(s) added for long references, "
+                  "glossaries or tables")
+        self.total = sum(1 for s in slides if not s.get("backup"))
+        for s in slides:
+
             fn = getattr(self, s["layout"], None)
             if not fn:
                 raise SystemExit(f"unknown layout: {s['layout']}")

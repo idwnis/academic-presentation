@@ -101,14 +101,39 @@ class Fit:
     def face(self, word):
         return self.arabic if SECOND.search(word) else self.latin
 
+    @staticmethod
+    def words(text, bold=False):
+        """the paragraph's words, each as [(piece, is_bold)]: **…** runs are bold inside a regular paragraph, the
+        way the builders set them (a word like «**MIS**،» is a bold piece and a regular one)"""
+        out, glued = [], False
+        for seg in re.split(r"(\*\*[^*]+\*\*)", str(text)):
+            if not seg:
+                continue
+            b = bold or (seg.startswith("**") and seg.endswith("**") and len(seg) > 4)
+            seg = seg[2:-2] if b and seg.startswith("**") else re.sub(r"\*", "", seg)
+            if not seg:
+                continue
+            parts = seg.split()
+            if not parts:
+                glued = False
+                continue
+            for j, p in enumerate(parts):
+                if j == 0 and glued and out and not seg[0].isspace():
+                    out[-1].append((p, b))
+                else:
+                    out.append([(p, b)])
+            glued = not seg[-1].isspace()
+        return out
+
     def lines(self, text, size_pt, width_pt, bold=False):
         """wrapped lines of one paragraph, each as (text, uses_arabic_font)"""
-        text = re.sub(r"\*\*?", "", str(text))
-        k = size_pt * SAFETY * (BOLD_WIDEN if bold else 1)
+        k = size_pt * SAFETY
         out, cur, cur_w = [], [], 0.0
-        for word in text.split():
+        for pieces in self.words(text, bold):
+            word = "".join(p for p, _ in pieces)
             face = self.face(word)
-            w = face.width(word) * k
+            w = sum(face.width(p) * (BOLD_WIDEN if b else 1) for p, b in pieces) * k
+
             sp = face.space / face.upm * k if cur else 0
             if cur and cur_w + sp + w > width_pt:
                 out.append(cur)

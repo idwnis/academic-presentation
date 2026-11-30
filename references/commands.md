@@ -14,7 +14,11 @@ Every script, by task. Run them as `python3 <skill>/scripts/<name>`; each prints
 | Photos | `find_images.py search "words" --out source/images` → user picks → `find_images.py get 2 5` · `find_images.py credits --lang fa` |
 | Office's own PDF (ask first) | `to_pdf.py file.docx` / `to_pdf.py deck.pptx` |
 | PowerPoint | `build_pptx.py slides.json deck.pptx` → `check.py pptx deck.pptx` (PDF from the HTML deck) |
-| HTML deck | `build_html.py slides.json slides/` (`--engine impress` for impress.js) → `check.py deck slides/index.html` → `export_slides.py slides/index.html slides.pdf` |
+| HTML deck | `build_html.py slides.json slides/` (`--engine impress` for impress.js, `--single-file` for one self-contained .html) → `check.py deck slides/index.html` → `export_slides.py slides/index.html slides.pdf` |
+| Whole stage in one command | `run_stage.py doc doc.json --out "ارائه-<topic>"` · `run_stage.py slides slides.json --platform html\|pptx\|impress --out "اسلاید-<topic>"` (stops at the first ✗; the scripts below stay for targeted fixes) |
+| Several sources | `state.py add-source <id> --extract source/<id>.txt --key <surname>` (then `check.py source` reads all of them) |
+| Committee on the cover | `state.py facts` → the cover facts rows for a defense or proposal |
+| Scanned pages without OCR data | `extract_source.py book.pdf --pages 3-9 --dump-images source/scans` (PNG per scanned page, to read and transcribe) |
 | One diagram as PNG | `render_diagram.py diagram.json out.png --lang fa --theme theme.json` |
 | Figures and tables from the source | `extract_figures.py book.pdf --pages 21-40 --printed --out source/figures` (`--grid N`, `--crop N --bbox …`) |
 | Faculty template | `template.py inspect tpl.pptx` · `template.py theme tpl.pptx --out-json theme.json` · `"template": "tpl.pptx"` in the spec |

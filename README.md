@@ -125,15 +125,16 @@ The conversation stays in your language. The **document and slide direction foll
 |--------|----------|-------|
 | Word `.docx` | `scripts/build_docx.py` | RTL paragraphs and tables, embedded fonts, alt text, faculty `.docx` templates |
 | PDF document | `scripts/build_doc_html.py --pdf` + `accessible.py` | printed by Chrome: contents with page numbers, running header, bookmarks, language, RTL reading order, tagged |
-| HTML deck | `scripts/build_html.py` | offline, no CDN; fullscreen (F), notes (N), presenter view (P) with a timer (T) |
+| HTML deck | `scripts/build_html.py` | offline, no CDN; fullscreen (F), notes (N), presenter view (P) with a timer (T) and a backup-slide jump list; `--single-file` for one self-contained .html |
 | impress.js | `build_html.py --engine impress` | 3D canvas with mirrored arrows for RTL |
-| PowerPoint `.pptx` | `scripts/build_pptx.py` | native tables, speaker notes, click reveals, text fitted with the real fonts, builds into a faculty `.pptx` template |
+| PowerPoint `.pptx` | `scripts/build_pptx.py` | native tables, speaker notes, click reveals, text fitted with the real fonts, long references/tables continue on extra slides, builds into a faculty `.pptx` template |
 | Google Slides / Keynote | via `.pptx` | font guidance for each platform |
 | Slide PDF | `scripts/export_slides.py` | tagged PDF with an outline of slide titles, for every platform (PowerPoint decks too) |
 | Illustrations | written by the agent, `scripts/illustration.py` | themed SVG, inlined in HTML, rendered for PowerPoint and Word |
 | Photos | `scripts/find_images.py` | openly licensed only, user picks, credit on the slide |
 | Handouts | `scripts/handout.py` | notes, 3-up, 6-up |
-| Rehearsal pack | `scripts/rehearsal.py` | timed script, Q&A, checklist (Word) |
+| Rehearsal pack | `scripts/rehearsal.py` | timed script, Q&A, backup slides, checklist (Word) |
+| One command per stage | `scripts/run_stage.py` | document or slides: checks → build → PDF → accessibility → contact sheet, stops at the first failure |
 
 ## Persian and RTL support
 
@@ -153,11 +154,11 @@ Details: [`references/rtl-and-scripts.md`](references/rtl-and-scripts.md).
 ```text
 SKILL.md                 the workflow, gates and rules the agent follows
 references/              intake, standards, document, styles (80), fonts (11 pairs), slide design, RTL, diagrams, platforms
-scripts/                 27 Python tools: extract, build (docx/pptx/html), check, cite, state, handout, accessibility …
+scripts/                 28 Python tools: extract, build (docx/pptx/html), check, cite, state, handout, accessibility …
 assets/html-deck/        the direction-aware slide engine, presenter view, impress.js
 assets/doc/              the print stylesheet for the document (A4, RTL/LTR)
 assets/fonts/            Inter + Vazirmatn (SIL OFL)
-evals/                   run.py regression suite (23 checks) + agent-behavior scenarios
+evals/                   run.py regression suite + agent-behavior scenarios (run_scenarios.py)
 brand/                   logo, colours, icons, guidelines and sample images (not part of the installed skill)
 agents/openai.yaml       Codex interface metadata
 install.sh               links the skill into Claude, Codex, Gemini and ~/.agents; --zip, --deps
@@ -166,7 +167,7 @@ install.sh               links the skill into Claude, Codex, Gemini and ~/.agent
 ## Testing
 
 ```bash
-python3 evals/run.py           # 31 checks: fixture books in Persian and English through every script
+python3 evals/run.py           # 48 checks: fixture books in Persian and English through every script
 python3 evals/run.py --quick   # no network
 python3 evals/run.py --office  # also the Office conversion check (macOS asks to allow automation)
 ```

@@ -34,6 +34,7 @@ L = {
            "start": "شروع", "script": "متن گفتار", "qa": "آمادگی برای پرسش‌ها", "check": "پیش از ارائه",
            "total": "مدت کل", "no_notes": "(برای این اسلاید یادداشتی نوشته نشده است)",
            "speaker": "ارائه‌دهنده", "shares": "سهم هر ارائه‌دهنده", "handoff": "واگذاری به",
+           "backup": "اسلایدهای پیوست (برای پرسش‌ها)", "backup_short": "پ",
            "checklist": ["فایل ارائه و نسخهٔ PDF آن روی فلش و در ایمیل/فضای ابری",
                          "فونت‌ها روی رایانهٔ کلاس نصب باشد (یا نسخهٔ PDF/HTML اجرا شود)",
                          "یک بار کامل با زمان‌سنج تمرین شود؛ هر بخش در زمان خود",
@@ -43,6 +44,7 @@ L = {
            "start": "Start", "script": "Script", "qa": "Preparing for questions", "check": "Before the talk",
            "total": "Total", "no_notes": "(no notes written for this slide)",
            "speaker": "Speaker", "shares": "Each speaker's time", "handoff": "hand over to",
+           "backup": "Backup slides (for questions)", "backup_short": "B",
            "checklist": ["Deck and its PDF on a USB stick and in email/cloud",
                          "Fonts installed on the presenting computer (or present the PDF/HTML)",
                          "One full timed run-through; each section on time",
@@ -85,7 +87,8 @@ def main():
     spec = json.loads(sp.read_text(encoding="utf-8"))
     lang = spec.get("lang", "en")
     t = L.get(lang.split("-")[0], L["en"])
-    slides = spec["slides"]
+    backups = [s for s in spec["slides"] if s.get("backup")]       # for the Q&A: not timed, listed apart
+    slides = [s for s in spec["slides"] if not s.get("backup")]
     duration = a.duration or spec.get("duration_min")
     mins = plan(slides, duration)
     title = next((plain(s.get("title")) for s in slides if s["layout"] == "cover"), "")
@@ -122,6 +125,12 @@ def main():
         if group and i < len(slides) and who[i] and who[i] != who[i - 1]:
             blocks.append({"type": "note", "text": f"→ {t.get('handoff', 'hand over to')} **{who[i]}**"})
         start += m
+    if backups:
+        blocks.append({"type": "h1", "text": t.get("backup", "Backup slides")})
+        for k, s in enumerate(backups, 1):
+            name = plain(s.get("title") or s.get("nav") or s.get("kicker") or s["layout"])
+            blocks.append({"type": "h2", "text": f"{t.get('backup_short', 'B')}{k}. {name}"})
+            blocks.append({"type": "p", "text": s.get("notes") or t["no_notes"], "justify": False})
     qs = spec.get("rehearsal", {}).get("questions", [])
     if qs:
         blocks.append({"type": "h1", "text": t["qa"]})
@@ -142,7 +151,9 @@ def main():
     r = subprocess.run([sys.executable, str(HERE / "build_docx.py"), str(spec_out), str(out)], capture_output=True, text=True)
     if r.returncode:
         print(r.stderr, file=sys.stderr); sys.exit(r.returncode)
-    print(f"wrote {out}  ({len(slides)} slides, {mmss(start)} planned, {len(qs)} prepared question(s))")
+    print(f"wrote {out}  ({len(slides)} slides" + (f" + {len(backups)} backup" if backups else "")
+          + f", {mmss(start)} planned, {len(qs)} prepared question(s))")
+
     if a.pdf:
         r = subprocess.run([sys.executable, str(HERE / "build_doc_html.py"), str(spec_out), str(out.parent / (out.stem + "-html")),
                             "--pdf", str(Path(a.pdf).resolve())], capture_output=True, text=True)

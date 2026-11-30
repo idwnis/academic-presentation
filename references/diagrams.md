@@ -27,6 +27,9 @@ Use it as a `diagram` slide in slides.json or a `diagram` block in doc.json:
 | `line` | a trend over time | `labels[]`, `series[{name,values}]`, `highlight`, `unit` | ≤ 4 series; one highlighted |
 | `scatter` | a relationship between two measures (correlation, a dose–response, a regression the source reports) | `points[{x,y,label}]`, `x_label`, `y_label`, `trend`, `highlight` | ≤ 40 points; label only the ones you talk about; `trend` draws the least-squares line |
 | `pie` | parts of one whole, when the parts are few and the share is the point | `items[{label,value}]`, `unit`, `highlight` | 2–6 parts; otherwise use `bars` |
+| `grouped_bars` | two to four series compared across groups: two methods × three metrics, two cohorts × years | `groups[]`, `series[{name,values}]` (one value per group), `unit`, `highlight` (series index) | ≤ 6 groups, ≤ 4 series; zero-based, values printed on the columns |
+| `gantt` | a proposal's work plan or research timeline (required for `venue: proposal`) | `periods[]`, `tasks[{title,start,end,highlight,label}]` (`start`/`end` are period indexes, `end` inclusive), `unit` | ≤ 12 periods, ≤ 8 tasks; mirrors in RTL unless `"mirror": false` |
+
 
 Axes in `line` and `scatter` keep left → right in RTL decks (as Persian and Arabic textbooks print them); every other kind mirrors. Numbers use native digits and the Persian decimal separator (٫).
 

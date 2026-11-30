@@ -4,3 +4,4 @@ __pycache__/
 *.zip
 /academic-presentation.zip
 .venv/
+evals/scenario-reports/

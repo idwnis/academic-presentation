@@ -34,6 +34,10 @@ ARABIC_RE = re.compile(r"[؀-ۿ]")
 CONTENT_LAYOUTS = {"points", "stats", "stat", "table", "tbl", "image", "figure", "diagram", "steps", "compare", "versus",
                    "equation"}
 MAX_WORDS = 70
+# spec fields that are not read off the slide (or are counted separately by check.py deck): kept out of the
+# word count so check.py spec and check.py deck agree
+NOT_ON_SLIDE = {"notes", "layout", "nav", "kicker", "cite", "visual", "presenter", "min", "reveal", "backup", "alt", "art",
+                "top_line"}
 
 
 class Report:
@@ -137,7 +141,7 @@ def check_spec(path, fix):
         for i, s in enumerate(spec["slides"], 1):
             lay = s.get("layout")
             layouts.append(lay)
-            body = {k: v for k, v in s.items() if k not in ("notes", "layout", "nav")}
+            body = {k: v for k, v in s.items() if k not in NOT_ON_SLIDE}
             n = words(body)
             if n > MAX_WORDS and lay not in ("references", "glossary", "cover"):
                 rep.add("warn", f"slide {i}", f"{n} words on the slide (aim ≤ {MAX_WORDS}); move detail to notes")
@@ -149,8 +153,16 @@ def check_spec(path, fix):
                 rep.add("warn", f"slide {i}", f"{len(s['items'])} bullet points (aim ≤ 5)")
         if not spec["slides"]:
             rep.add("error", "deck", "no slides")
-        mins = [s.get("min") for s in spec["slides"]]
+        main = [s for s in spec["slides"] if not s.get("backup")]
+        backup = [i for i, s in enumerate(spec["slides"], 1) if s.get("backup")]
+        if backup:
+            rep.add("info", "backup", f"{len(backup)} backup slide(s), outside the talk's count and timing")
+            if any(not s.get("backup") for s in spec["slides"][backup[0]:]):
+                rep.add("warn", "backup", f"slide {backup[0]} is a backup slide but talk slides follow it: put backup "
+                                          "slides after the closing slide")
+        mins = [s.get("min") for s in main]          # backup slides are for questions: not in the talk's minutes
         total = spec.get("duration_min")
+
         if total and any(m is not None for m in mins):
             got = sum(m or 0 for m in mins)
             # standards: plan 85–100% of the slot; the rest is questions and transitions
@@ -195,10 +207,94 @@ def check_spec(path, fix):
             spec["cover"] = walk_strings(spec["cover"], "cover", fn)
         if not any(b.get("type") == "references" for b in spec["blocks"]):
             rep.add("error", "document", "no references block")
+    check_citations(spec, rep)
     if fix and changed:
         Path(path).write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
+
         print(f"fixed {len(changed)} string(s) in {path}")
     return rep.show()
+
+
+# ---------- citations ↔ references ----------
+YEAR = r"(?:1[3-4]\d\d|19\d\d|20\d\d)"
+LATIN_NAME = r"[A-Z][A-Za-z'’]*[a-z](?:-[A-Z]?[A-Za-z'’]*[a-z])*"      # Smith, O'Brien, McDonald, Al-Qahtani; not MIS
+FA_NAME = r"[؀-ۿ‌]{2,}"
+NARRATIVE = re.compile(rf"(?<![\w؀-ۿ])({LATIN_NAME}|{FA_NAME})((?:\s+(?:et al\.?|and|&|و|و همکاران|همکاران)"
+                       rf"(?:\s+(?:{LATIN_NAME}|{FA_NAME}))?)*)\s*\(\s*({YEAR})[a-z]?\s*\)")
+NOT_NAMES = {"سال", "ماه", "دهه", "دههٔ", "دهه‌ی", "قرن", "تا", "از", "در", "به", "که", "این", "آن", "نیز", "پایان", "ابتدای",
+             "اوایل", "اواخر", "مصوب", "ویرایش", "چاپ", "تاریخ", "بحران", "بحران‌های", "سالِ", "In", "From", "Since", "The",
+             "By", "Until", "Before", "After", "During", "Edition", "Year", "Crisis"}
+
+
+def citations_in(text):
+    """in-text citations as (surname, year) and [n] numbers: (Smith, 2020), (Smith & Lee, 2021; p. 3),
+    Smith et al. (2020), (رفیعی و عمادی، ۱۴۰۴), رفیعی و عمادی (۱۴۰۴), [3], [1, 4–6]"""
+    t = ascii_digits(re.sub(r"\*\*?", "", text))
+    out, nums = [], set()
+    for m in re.finditer(r"\(([^()]*?\b" + YEAR + r"[a-z]?\b[^()]*)\)", t):
+        for part in re.split(r"[;؛]", m.group(1)):
+            y = re.search(rf"\b({YEAR})[a-z]?\b", part)
+            n = re.match(rf"\s*(?:e\.g\.,?\s*|see\s+|cf\.\s*|ر\.ک\.?\s*)?({LATIN_NAME}|{FA_NAME})", part)
+            if y and n and n.group(1) not in NOT_NAMES and n.group(1).strip("‌") and not n.group(1).isupper():
+                out.append(((n.group(1),), y.group(1)))
+    for m in NARRATIVE.finditer(t):
+        # «… تأکید کرد و کریمی و ناصری (۱۳۹۸)»: the chain may start at a verb; every name in it is a candidate
+        names = [n for n in re.split(r"\s+(?:et al\.?|and|&|و همکاران|همکاران|و)(?=\s|$)\s*|\s+", m.group(1) + m.group(2))
+                 if n and n not in NOT_NAMES and n not in ("et", "al.", "al")]
+        latin = [k for k, n in enumerate(names) if re.match(LATIN_NAME, n)]
+        if latin:                                 # «… کردند و Jansen & Meerman (2022)»: the Latin names are the authors
+            names = names[latin[0]:]
+        if names:
+            out.append((tuple(names), m.group(3)))
+
+    for m in re.finditer(r"\[(\d+(?:\s*[-–,،]\s*\d+)*)\]", t):
+        for a, b in re.findall(r"(\d+)(?:\s*[-–]\s*(\d+))?", m.group(1)):
+            nums |= set(range(int(a), int(b or a) + 1))
+    return out, nums
+
+
+def check_citations(spec, rep):
+    """every in-text citation should have its entry in the references, and every reference should be cited
+    somewhere (sources often omit some; agents leave unused ones)"""
+    units = spec.get("slides") or spec.get("blocks") or []
+    refs = [str(r) for u in units if (u.get("layout") or u.get("type")) == "references" for r in u.get("items", [])]
+    if not refs:
+        return
+    ref_toks = [(set(tokens(r)), set(re.findall(r"\b\d{4}\b", ascii_digits(r)))) for r in refs]
+    used, cites, nums = set(), [], set()
+    where_kind = "slide" if "slides" in spec else "block"
+    top = {k: v for k, v in spec.items() if k not in ("slides", "blocks", "rehearsal", "theme", "labels")}
+    for i, u in [(0, top)] + list(enumerate(units, 1)):          # the cover and source line count as text too
+        if (u.get("layout") or u.get("type")) in ("references", "glossary"):
+            continue
+        texts = []                                # speaker notes included: a reference used only there is used
+        walk_strings({k: v for k, v in u.items() if k not in ("layout", "type", "nav", "min", "visual", "art")},
+                     "", lambda t, p: texts.append(t) or t)
+        c, n = citations_in(" ".join(texts))
+        cites += [(i, a, y) for a, y in c]
+        nums |= n
+    missing = {}
+    for i, names, year in cites:
+        hit = [k for k, (rt, years) in enumerate(ref_toks)
+               if year in years and any(set(tokens(nm)) and set(tokens(nm)) <= rt for nm in names)]
+        if hit:
+            used.update(hit)
+        else:
+            missing.setdefault((names[0], year), (" & ".join(names), i))
+    for (_, year), (name, i) in missing.items():
+
+        rep.add("warn", f"{where_kind} {i}" if i else "cover", f"in-text citation «{name} ({year})» has no entry in "
+                                                               "the references: add it (cite.py), or drop the citation")
+
+    for n in sorted(nums):
+        if n > len(refs):
+            rep.add("warn", "citations", f"[{n}] is cited, but the references list has {len(refs)} entries")
+        else:
+            used.add(n - 1)
+    if cites or nums:
+        for k, r in enumerate(refs):
+            if k not in used:
+                rep.add("info", "references", f"entry {k + 1} is never cited in the text: «{r[:60]}»")
 
 
 # ---------- deck (measured in Chrome) ----------
@@ -253,21 +349,31 @@ def check_glyphs(html_path, text, rep):
     """every character on the slides must exist in a font the deck ships (fonts.css); anything else is drawn
     by a system fallback font, which no measurement in the browser can see"""
     css = html_path.parent / "fonts.css"
-    if not css.exists():
+    full = html_path.read_text(encoding="utf-8")
+    inline = re.findall(r'url\("?data:font/[a-z0-9]+;base64,([A-Za-z0-9+/=]+)"?\)', full)   # a --single-file deck
+    if not css.exists() and not inline:
         rep.add("warn", "fonts", "no fonts.css next to the deck: glyph coverage not checked")
         return
     try:
         from fontTools.ttLib import TTFont
     except ImportError:
         return
+    import base64
+    import io
     cmaps = []
-    for url in re.findall(r'url\("?([^")]+)"?\)', css.read_text(encoding="utf-8")):
+    for b64 in inline:
+        try:
+            cmaps.append(set(TTFont(io.BytesIO(base64.b64decode(b64))).getBestCmap() or {}))
+        except Exception as e:
+            rep.add("error", "fonts", f"can't read an inlined font: {e}")
+    for url in re.findall(r'url\("?([^")]+)"?\)', css.read_text(encoding="utf-8")) if css.exists() and not inline else []:
         f = (css.parent / url).resolve()
         if f.exists():
             try:
                 cmaps.append(set(TTFont(f).getBestCmap() or {}))
             except Exception as e:  # a broken font file is itself a finding
                 rep.add("error", "fonts", f"can't read {f.name}: {e}")
+
     if not cmaps:
         rep.add("warn", "fonts", "fonts.css names no readable font files: glyph coverage not checked")
         return
@@ -339,7 +445,9 @@ PAGE_RE = re.compile(r"(?<![\w؀-ۿ])(?:صفحات|صفحه|صص|ص|pp?\.|pages?
                      r"(?:\s*[-–—]\s*([0-9۰-۹٠-٩]+))?", re.I)
 NUM_RE = re.compile(r"[0-9۰-۹٠-٩]+(?:[.,٫/][0-9۰-۹٠-٩]+)*\s*[%٪]?")
 SKIP_KEYS = {"cite", "number", "min", "nav", "layout", "path", "alt", "kind", "highlight", "key", "theme",
-             "logo", "template", "lang", "font_pair", "duration_min", "presenter", "reveal", "tex", "code", "where"}
+             "logo", "template", "lang", "font_pair", "duration_min", "presenter", "reveal", "tex", "code", "where",
+             "visual", "image", "credit", "svg", "art", "backup"}
+
 SKIP_LAYOUTS = {"cover", "agenda", "references", "divider", "questions"}
 
 
@@ -356,7 +464,12 @@ def tokens(t):
     return re.findall(r"[\w]+", t)
 
 
+SOURCE_KEYS = {}          # extract path → the citation keys (author surnames, short titles) of that source
+
+
 def load_source(spec_path, given):
+    """the extracted source text(s): --source a.txt,b.txt, else every source presentation.json records
+    (state.py add-source …, the single "source" block, files.extract), else source/extract.txt"""
     base = Path(spec_path).resolve().parent
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     if given:                                        # one path, or several approved sources: --source a.txt,b.txt
@@ -365,21 +478,48 @@ def load_source(spec_path, given):
         if missing:
             raise SystemExit(f"source text not found: {', '.join(missing)} (nothing was checked)")
         return spec, paths
-    cands = []
     if spec.get("source_text"):
-        cands.append(base / spec["source_text"])
+        st = [base / t for t in (spec["source_text"] if isinstance(spec["source_text"], list) else [spec["source_text"]])]
+        if all(p.exists() for p in st):
+            return spec, st
     for d in (base, base.parent):
         pj = d / "presentation.json"
-        if pj.exists():
-            files = json.loads(pj.read_text(encoding="utf-8")).get("files", {})
-            for role in ("extract", "source_text", "text"):
-                if files.get(role):
-                    cands.append(d / files[role])
-        cands += [d / "source" / "extract.txt", d / "extract.txt"]
-    for c in cands:
-        if c and Path(c).exists():
-            return spec, [Path(c)]
+        if not pj.exists():
+            continue
+        st = json.loads(pj.read_text(encoding="utf-8"))
+        multi = st.get("sources") or {}
+        if multi:
+            paths, missing = [], []
+            for sid, s in multi.items():
+                if not s.get("extract"):
+                    continue
+                f = d / s["extract"]
+                (paths if f.exists() else missing).append(f)
+                SOURCE_KEYS[str(f)] = [str(k) for k in (s.get("keys") or [])] + [sid]
+            if missing:
+                raise SystemExit(f"presentation.json lists source extracts that are missing: "
+                                 f"{', '.join(str(m) for m in missing)} (nothing was checked)")
+            if paths:
+                return spec, paths
+        for rel in (st.get("source", {}).get("extract"), *(st.get("files", {}).get(r) for r in ("extract", "source_text", "text"))):
+            if rel and (d / rel).exists():
+                return spec, [d / rel]
+    for d in (base, base.parent):
+        for c in (d / "source" / "extract.txt", d / "extract.txt"):
+            if c.exists():
+                return spec, [c]
     return spec, None
+
+
+def cite_sources(cite, src):
+    """which of several sources a source line names (by the keys recorded with state.py add-source); all of
+    them when it names none"""
+    if len(src) < 2:
+        return list(src)
+    ct = set(tokens(cite))
+    named = [f for f in src if any(set(tokens(k)) and set(tokens(k)) <= ct for k in SOURCE_KEYS.get(str(f), []))]
+    return named or list(src)
+
 
 
 def check_source(spec_path, given=None):
@@ -391,18 +531,25 @@ def check_source(spec_path, given=None):
         rep.add("error", "source", "no extracted source text found: pass --source <extract.txt> or record it with "
                                    "state.py file extract <path>. Without it nothing can be verified")
         return rep.show()
-    pages, bodies = {}, []
+    pages, bodies, pages_of = {}, [], {}
     for f in src:
         raw = f.read_text(encoding="utf-8")
         found = False
+        pages_of[f] = set()
         for m in re.finditer(r"=== page ([0-9]+)[^\n]*===\n(.*?)(?=\n=== page |\Z)", raw, re.S):
             found = True
             key = int(m.group(1)) if len(src) == 1 else (f.name, int(m.group(1)))
             pages[key] = tokens(m.group(2))
+            pages_of[f].add(int(m.group(1)))
             bodies.append(m.group(2))
         if not found:
             pages[f.name if len(src) > 1 else 0] = tokens(raw)
             bodies.append(raw)
+    blank = [str(k if not isinstance(k, tuple) else f"{k[0]} p.{k[1]}") for k, b in zip(pages, bodies)
+             if "[scanned page without text:" in b]
+    if blank:
+        rep.add("warn", "source", f"scanned page(s) {', '.join(blank)} not transcribed yet (extract_source.py "
+                                  "--dump-images): nothing on them can be verified")
     # numbers from the text only: not the page labels, and not running page numbers (a line that is just a number)
     body_text = "\n".join(l for b in bodies for l in b.splitlines()
                           if not re.fullmatch(r"\s*[0-9۰-۹٠-٩]+\s*(صفحهٔ|صفحه|page|p\.)?\s*", l, re.I)
@@ -453,16 +600,18 @@ def check_source(spec_path, given=None):
             a = int(ascii_digits(m.group(1)))
             b = int(ascii_digits(m.group(2))) if m.group(2) else a
             cited |= set(range(a, b + 1))
-        known = {k for k in pages if isinstance(k, int)} - {0}
+        named = cite_sources(cite, src)            # with several sources: the one(s) this source line names
+        known = set().union(*(pages_of[f] for f in named)) - {0}
+        src_label = f" of {', '.join(f.name for f in named)}" if len(src) > 1 else ""
         if cited and known and not cited & known:
             rep.add("error", where, f"cites page {', '.join(map(str, sorted(cited)))}, which is outside the extracted "
-                                    f"pages {min(known)}–{max(known)}")
+                                    f"pages{src_label} {min(known)}–{max(known)}")
         elif cited and not known and not noted_pageless:
             noted_pageless = True
             rep.add("info", "source", "the source text has no page numbers (a Word, text or web source), so page "
                                       "citations can't be checked against it")
         elif cited and known and cited - known:
-            rep.add("warn", where, f"cites pages {min(cited)}–{max(cited)}, partly outside the extracted pages "
+            rep.add("warn", where, f"cites pages {min(cited)}–{max(cited)}, partly outside the extracted pages{src_label} "
                                    f"{min(known)}–{max(known)}")
         quotes, texts = [], []
 
@@ -502,8 +651,11 @@ def check_source(spec_path, given=None):
                     continue
                 rep.add("warn", where, f"quotation differs from the source (words left out or reordered): «{q[:60]}». "
                                        "Copy it exactly, and mark each omission with …")
-            if cited and pg is not None and pg not in cited and len(pages) > 1:
-                rep.add("warn", where, f"quotation is on page {pg}, but the slide cites {', '.join(map(str, sorted(cited)))}")
+            pno = pg[1] if isinstance(pg, tuple) else pg
+            if cited and pg is not None and pno not in cited and len(pages) > 1:
+                at = f"page {pno} of {pg[0]}" if isinstance(pg, tuple) else f"page {pno}"
+                rep.add("warn", where, f"quotation is on {at}, but the slide cites {', '.join(map(str, sorted(cited)))}")
+
         for t in texts:
             for n in NUM_RE.findall(t):
                 v = ascii_digits(n).rstrip("%٪").strip().rstrip(".")
@@ -539,7 +691,13 @@ def check_pptx(path):
         for p in tf.paragraphs:
             if not p.text.strip():
                 continue
-            paras.append(p.text)
+            # bold runs inside a regular paragraph are measured as bold words, not the whole paragraph as bold
+            # (textfit reads **…**, the same way build_pptx.py measures the spec text)
+            runs = [r for r in p.runs if r.text]
+            all_bold = bool(runs) and all(r.font.bold for r in runs if r.text.strip())
+            paras.append(p.text if all_bold or not any(r.font.bold for r in runs)
+                         else "".join(f"**{r.text}**" if r.font.bold and r.text.strip() else r.text for r in runs))
+            bold = bold or all_bold
             for r in p.runs:
                 if r.font.size:
                     size = max(size or 0, r.font.size.pt)
@@ -552,7 +710,7 @@ def check_pptx(path):
                                 latin = el.get("typeface")
                             else:
                                 arabic = el.get("typeface")
-                bold = bold or bool(r.font.bold)
+
             if isinstance(p.line_spacing, float):
                 line = max(line or 0, p.line_spacing)
             if p.space_after is not None:
@@ -598,7 +756,8 @@ def check_pptx(path):
             need = fit_for(la, ar).height(paras, size, max(10, w - ml - mr), line or 1.0, after, bold) + mt
             if size < 10.5 and not estimated:
                 rep.add("warn", where, f"{size:g}pt text is too small to read when projected: «{paras[0][:30]}»")
-            boxes.append((x, y, w, h, (need, paras[0][:40], estimated)))
+            boxes.append((x, y, w, h, (need, paras[0].replace("**", "")[:40], estimated)))
+
         for i, (x, y, w, h, t) in enumerate(boxes):
             if not t:
                 continue

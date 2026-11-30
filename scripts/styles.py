@@ -49,7 +49,33 @@ def contrast(a, b):
     return (la + 0.05) / (lb + 0.05)
 
 
+def logo_needs_plate(path, theme):
+    """True when a logo drawn on an opaque light background (a JPG on white, a PNG without transparency)
+    would sit on a dark style's surfaces as a stark white rectangle: the builders then set it on a small light
+    plate (a deliberate badge) instead. Checks the four corners with Pillow."""
+    if not theme or not theme.get("dark") or not path:
+        return False
+    p = Path(path)
+    if not p.exists() or p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"):
+        return False
+    try:
+        from PIL import Image
+        with Image.open(p) as im:
+            im = im.convert("RGBA")
+            w, h = im.size
+            pts = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, 0), (w // 2, h - 1)]
+            px = [im.getpixel(q) for q in pts]
+    except Exception:
+        return False
+    opaque = [c for c in px if c[3] > 200]
+    if len(opaque) < 4:
+        return False
+    light = [c for c in opaque if (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255 > 0.8]
+    return len(light) >= 4
+
+
 def mix(a, b, t):
+
     """t=0 → a, t=1 → b"""
     ra, rb = hex2rgb(a), hex2rgb(b)
     return rgb2hex(tuple(x + (y - x) * t for x, y in zip(ra, rb)))
@@ -193,7 +219,11 @@ def build_theme(bg, ink, accent, surface=None, accent2=None, name="custom", radi
     else:
         panel = ink
         room = mix(ink, "#000000", 0.15)
-    on_panel = bg if contrast(bg, panel) >= 7 else push_to_contrast(bg, panel, 7.0)
+    # light styles put the paper colour on the dark panel; dark styles put their (light) ink on the slightly
+    # lighter panel: starting a dark style from bg stops at a muted grey just past 7:1
+    base = ink if dark else bg
+    on_panel = base if contrast(base, panel) >= 7 else push_to_contrast(base, panel, 7.0)
+
     on_panel2 = push_to_contrast(mix(on_panel, panel, 0.3), panel, 4.5)
     # accent used as a fill (marker stroke, key figure) must at least be visible on bg
     accent_fill = accent if contrast(accent, bg) >= 1.6 else accent_ink

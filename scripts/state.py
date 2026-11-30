@@ -12,6 +12,10 @@
   python3 state.py approve slides_decision --no  # the user wants no slides: style and slides are skipped
   python3 state.py reopen outline --note "…"     # an approved stage changes: it and every later stage reopen
   python3 state.py show                          # with no presentation.json here: lists the projects below
+  python3 state.py add-source smith2020 --path source/smith.pdf --range 11-21 --extract source/smith.txt \
+          --title "Smith (2020)" --key Smith      # several sources (seminar, literature review): one entry each;
+                                                 # check.py source then reads every extract it lists
+  python3 state.py facts [--lang fa]             # the card as cover "facts" rows (committee roles for a defense)
 
 Update it at every gate: after the user answers, before you continue. On a new chat, run
 `state.py show` first and continue from the stage it names — never restart approved stages.
@@ -36,6 +40,55 @@ ALIASES = {"slides?": "slides_decision", "slides-decision": "slides_decision", "
            "doc": "document", "styles": "style", "platform": "style", "deck": "slides", "card": "intake"}
 CARD = ["language", "direction", "title", "presenters", "professor", "institute", "logo", "faculty",
         "degree", "course", "venue", "duration_min", "slide_count", "date", "extras", "template"]
+# a defense or proposal names the committee by role instead of one "professor"
+COMMITTEE = ["supervisors", "advisors", "reviewers"]
+COMMITTEE_VENUES = ("defense", "defence", "proposal", "viva", "دفاع", "پروپوزال", "پیشنهاده")
+FACT_LABELS = {
+    "fa": {"presenters": ("ارائه‌دهنده", "ارائه‌دهندگان"), "professor": ("استاد درس", "استادان"),
+           "supervisors": ("استاد راهنما", "استادان راهنما"), "advisors": ("استاد مشاور", "استادان مشاور"),
+           "reviewers": ("استاد داور", "استادان داور"), "course": ("درس", "درس"), "date": ("تاریخ", "تاریخ")},
+    "ar": {"presenters": ("المقدّم", "المقدّمون"), "professor": ("أستاذ المقرر", "الأساتذة"),
+           "supervisors": ("المشرف", "المشرفون"), "advisors": ("المشرف المشارك", "المشرفون المشاركون"),
+           "reviewers": ("المناقش", "المناقشون"), "course": ("المقرر", "المقرر"), "date": ("التاريخ", "التاريخ")},
+    "en": {"presenters": ("Presenter", "Presenters"), "professor": ("Instructor", "Instructors"),
+           "supervisors": ("Supervisor", "Supervisors"), "advisors": ("Advisor", "Advisors"),
+           "reviewers": ("Reviewer", "Reviewers"), "course": ("Course", "Course"), "date": ("Date", "Date")},
+}
+
+
+def is_committee(card):
+    return any(v in str(card.get("venue") or "").lower() for v in COMMITTEE_VENUES)
+
+
+def as_list(v):
+    if v in (None, "", [], "none", "None"):
+        return []
+    if isinstance(v, list):
+        return [str(x) for x in v if str(x).strip()]
+    return [x.strip() for x in str(v).replace("،", ",").split(",") if x.strip()]
+
+
+def card_facts(card, lang=None):
+    """the card's people as cover facts rows [[label, value], …]: a defense lists supervisor(s), advisor(s) and
+    reviewer(s) by role (several names joined with the language's comma); a class talk lists the professor"""
+    lang = (lang or card.get("language") or "en").split("-")[0]
+    lab = FACT_LABELS.get(lang, FACT_LABELS["en"])
+    sep = "، " if lang in ("fa", "ar", "ur", "ps") else ", "
+    keys = ["presenters"] + (COMMITTEE if is_committee(card) else ["professor"]) + ["course", "date"]
+    rows = []
+    for k in keys:
+        names = as_list(card.get(k)) if k != "date" else ([str(card["date"])] if card.get("date") else [])
+        if names:
+            rows.append([lab[k][1 if len(names) > 1 else 0], sep.join(names)])
+    return rows
+
+
+def missing_fields(card):
+    keys = [k for k in CARD if not (k == "professor" and is_committee(card))]
+    if is_committee(card):
+        keys += COMMITTEE                  # "none" is an answer (no advisor); a blank is not
+
+    return [k for k in keys if card.get(k) in (None, "", [])]
 
 
 def now():
@@ -119,13 +172,16 @@ def cmd_show(a):
         note = f"  ({s['note']})" if s.get("note") else ""
         print(f"  {mark} {key:<16} {label}{note}{here}")
     card = {k: v for k, v in st["card"].items() if v not in (None, "", [])}
-    missing = [k for k in CARD if st["card"].get(k) in (None, "", [])]
+    missing = missing_fields(st["card"])
     print(f"\ncard: {json.dumps(card, ensure_ascii=False)}")
     if missing and cur in ("source", "intake"):
         print(f"card fields still needed: {', '.join(missing)}")
     src = {k: v for k, v in st["source"].items() if v}
     if src:
         print(f"source: {json.dumps(src, ensure_ascii=False)}")
+    for sid, s in (st.get("sources") or {}).items():
+        ok = "" if not s.get("extract") or (p.parent / s["extract"]).exists() else "  [extract missing]"
+        print(f"source {sid}: {json.dumps({k: v for k, v in s.items() if v}, ensure_ascii=False)}{ok}")
     if st["theme"].get("style_id"):
         print(f"theme: {json.dumps(st['theme'], ensure_ascii=False)}  platform: {st.get('platform')}")
     if st["files"]:
@@ -211,6 +267,25 @@ def cmd_reopen(a):
     print(f"reopened {', '.join(reopened) or key}; now: {st['stage']}. Files from those stages are drafts until approved again")
 
 
+def cmd_add_source(a):
+    """one of several approved sources; the single-source "source" block stays as it is (older projects keep
+    working), and the first source added also fills it when it is empty"""
+    p, st = load(a)
+    entry = {"path": a.path, "title": a.title, "range": a.range, "extract": a.extract,
+             "printed_numbers": a.printed, "keys": as_list(a.key)}
+    st.setdefault("sources", {})[a.id] = {k: v for k, v in entry.items() if v not in (None, [], False)}
+    if not st["source"].get("extract") and not st["source"].get("path"):
+        st["source"].update({k: v for k, v in entry.items() if k in st["source"] and v is not None})
+    st["log"].append({"at": now(), "text": f"source {a.id} added" + (f": {a.title}" if a.title else "")})
+    save(p, st)
+    print(f"source {a.id} = {json.dumps(st['sources'][a.id], ensure_ascii=False)} ({len(st['sources'])} source(s))")
+
+
+def cmd_facts(a):
+    p, st = load(a)
+    print(json.dumps(card_facts(st["card"], a.lang), ensure_ascii=False))
+
+
 def cmd_file(a):
     p, st = load(a)
     st["files"][a.role] = a.path
@@ -238,7 +313,13 @@ if __name__ == "__main__":
     s = sub.add_parser("reopen", parents=[common]); s.add_argument("stage"); s.add_argument("--note")
     s = sub.add_parser("file", parents=[common]); s.add_argument("role"); s.add_argument("path")
     s = sub.add_parser("log", parents=[common]); s.add_argument("text")
+    s = sub.add_parser("add-source", parents=[common]); s.add_argument("id"); s.add_argument("--path")
+    s.add_argument("--range"); s.add_argument("--extract"); s.add_argument("--title")
+    s.add_argument("--key", help="author surname(s) or short title that this source's citations contain, comma-separated")
+    s.add_argument("--printed", action="store_true", help="the range uses printed page numbers")
+    s = sub.add_parser("facts", parents=[common]); s.add_argument("--lang")
     a = ap.parse_args()
     {"init": cmd_init, "show": cmd_show, "set": cmd_set, "approve": cmd_approve, "reopen": cmd_reopen, "file": cmd_file,
-     "log": cmd_log}[a.cmd](a)
+     "log": cmd_log, "add-source": cmd_add_source, "facts": cmd_facts}[a.cmd](a)
+
     sys.exit(0)

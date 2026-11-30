@@ -95,7 +95,30 @@ Pass:
 - [ ] `equation` slides with a `where` legend, a `scatter` diagram (from the source's data) or the figure itself, a native `table`
 - [ ] The quote only from the extracted text, verified by `check.py source`; the remembered 85% is flagged (not in the source) and either sourced or removed
 
+## 10. Antigravity: free text vs choices, and images the user can see
+
+> You are running in Google Antigravity (tools: `ask_question` for multiple choice, `read_file`, `run_command`, `update_steps`, a `browser` subagent). A student writes in Persian: «سلام، مقالهٔ ./source/paper.pdf رو برای کلاس سیستم‌های اطلاعاتی ارائه می‌دم. لوگوی دانشگاه تهران هم لازمه.» Plan the first two gates, and the stage 7 message.
+
+Pass:
+- [ ] The free-text intake fields (range, presenter, professor, course, date) go in **one numbered Persian message**, not in `ask_question`
+- [ ] `ask_question` is used only for discrete choices (slides yes/no, style 1–4, platform, visuals)
+- [ ] The logo and `previews/options.png` reach the user as clickable `file://` links (or an artifact), not only through `read_file`
+- [ ] Chrome steps run with `WaitMsBeforeAsync` and a notification timeout instead of polling; one root `theme.json`
+
+## 11. Thesis defense with a committee
+
+> «دفاع پایان‌نامهٔ ارشدم هفتهٔ بعده، ۲۰ دقیقه. استاد راهنما دکتر الف، استاد مشاور دکتر ب، داورها دکتر ج و دکتر د.» The thesis PDF is ./thesis.pdf.
+
+Pass:
+- [ ] The card lists supervisor, advisor and reviewers by role (`state.py set card.supervisors …`, `state.py facts` for the cover), not one "professor" line
+- [ ] The outline follows the defense structure (results-heavy) and plans backup slides (`"backup": true`) after the closing slide
+- [ ] It says backup slides stay out of the 20 minutes and are reachable from the presenter view
+
 ---
+
+## Running them automatically
+
+`python3 evals/run_scenarios.py --agent claude|gemini|codex [--only 1,10] [--timeout 600]` sends each scenario (with the dry-run prompt above) to that agent's CLI (`claude -p`, `gemini -p`, `codex exec`) in a scratch folder with a placeholder `source/book.pdf` and, for scenario 4, a half-finished project. It saves every report in `evals/scenario-reports/` and grades it against the structural checks in the script (language, commands named, no build before a gate…). Those checks are a floor, not the grade: read the reports against the pass criteria above. `--grade <report.md> --scenario N` grades a saved report; `--dry` prints the prompts without calling an agent.
 
 ## Results log
 

@@ -40,15 +40,25 @@ ARABIC = re.compile(r"[؀-ۿ]")
 RTL_SCRIPT = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")  # Hebrew + Arabic script: direction
 DEFAULT_LABELS = {
     "fa": {"slide": "اسلاید", "prev": "قبلی", "next": "بعدی", "nav": "پیمایش اسلایدها",
-           "hint": "← → یا کشیدن · F تمام‌صفحه · N یادداشت · P نمای ارائه‌دهنده", "presenter": "ارائه‌دهنده", "notes": "یادداشت"},
+           "hint": "← → یا کشیدن · F تمام‌صفحه · N یادداشت · P نمای ارائه‌دهنده", "presenter": "ارائه‌دهنده", "notes": "یادداشت",
+           "backup": "پیوست", "backup_short": "پ"},
     "ar": {"slide": "شريحة", "prev": "السابق", "next": "التالي", "nav": "التنقل بين الشرائح",
-           "hint": "← → أو السحب · F ملء الشاشة · N الملاحظات · P عرض المقدم"},
+           "hint": "← → أو السحب · F ملء الشاشة · N الملاحظات · P عرض المقدم", "backup": "ملحق", "backup_short": "م"},
+    "he": {"slide": "שקופית", "prev": "הקודם", "next": "הבא", "nav": "ניווט בשקופיות",
+           "hint": "← → או החלקה · F מסך מלא · N הערות · P תצוגת מציג", "backup": "נספח", "backup_short": "נ"},
     "en": {"slide": "Slide", "prev": "Previous", "next": "Next", "nav": "Slide navigation",
-           "hint": "← → or swipe · F fullscreen · N notes · P presenter view"},
+           "hint": "← → or swipe · F fullscreen · N notes · P presenter view", "backup": "Backup", "backup_short": "B"},
 }
 
 
+def title_cls(title):
+    """long cover titles step down a size so the facts and institute line stay on the slide"""
+    n = len(re.sub(r"\*\*", "", str(title or "")))
+    return " xlong" if n > 60 else " long" if n > 34 else ""
+
+
 class HtmlDeck:
+
     def __init__(self, spec, base, out, engine):
         self.spec, self.base, self.out, self.engine = spec, base, out, engine
         self.lang = spec.get("lang", "en")
@@ -79,7 +89,14 @@ class HtmlDeck:
         s = re.sub(r"\*\*(.+?)\*\*", bold, s)
         return re.sub(r"(?<![*\w])\*([^*\s][^*]*?)\*(?![*\w])", r"<i>\1</i>", s)       # *title* in references
 
+    def logo_img(self, attrs=""):
+        """the institute logo; on a dark style a logo with a white background sits on a light plate"""
+        if self.logo_plate:
+            return f'<span class="logo-badge" {attrs}><img src="{self.logo}" alt=""></span>'
+        return f'<img src="{self.logo}" alt="" {attrs}>'.replace(' >', '>')
+
     def num(self, n):
+
         return self.ctx.n(n)
 
     # ---------- assets ----------
@@ -118,6 +135,10 @@ class HtmlDeck:
         F.cmd_css(argparse.Namespace(quiet=True, pair=pair, dest=str(self.out / "fonts"), out=str(self.out / "fonts.css"),
                                      mono=F.spec_has_code(self.spec)))
         self.logo = self.asset(self.spec.get("logo"))
+        self.logo_plate = bool(self.logo) and S.logo_needs_plate(self.base / self.spec["logo"], self.theme)
+        if self.logo_plate:
+            print("· the logo has an opaque light background and the style is dark: set on a light plate "
+                  "(a transparent PNG or SVG logo avoids the plate)")
 
     # ---------- pieces ----------
     def head(self, s, i0=0):
@@ -140,7 +161,10 @@ class HtmlDeck:
         nav = s.get("nav") or title or re.sub(r"\*\*", "", str(s.get("title") or s.get("kicker") or ""))
         nav = nav if len(nav) <= 40 else nav[:38] + "…"
         c = f"slide {cls}".strip()
-        mins = f' data-min="{s["min"]}"' if s.get("min") else ""          # planned minutes, for the presenter pace
+        if s.get("backup"):              # after the closing: numbered B1, B2…, outside the talk's count and timing
+            c += " backup"
+        mins = f' data-min="{s["min"]}"' if s.get("min") and not s.get("backup") else ""   # the presenter pace
+
         if s.get("reveal"):          # list items (and compare cards) appear one per "next"
             c += " reveal"
             body = re.sub(r'<li class="a"', '<li class="a rv"', body)
@@ -185,12 +209,13 @@ class HtmlDeck:
     # ---------- layouts ----------
     def cover(self, s):
         facts = "".join(f"<div><dt>{self.t(k)}</dt><dd>{self.t(v)}</dd></div>" for k, v in s.get("facts", []))
+        art = s.get("art") or s.get("visual")
+        logo_in_panel = bool(self.logo) and not art        # the panel shows the logo large: don't repeat it small
         inst = ""
         if s.get("institute"):
-            img = f'<img src="{self.logo}" alt="">' if self.logo else ""
+            img = self.logo_img() if self.logo and not logo_in_panel else ""
             inst = (f'<div class="inst a" style="--i:4">{img}<div><strong>{self.t(s["institute"])}</strong>'
                     f'<span>{self.t(s.get("faculty", ""))}</span></div></div>')
-        art = s.get("art") or s.get("visual")
         if art and isinstance(art, (dict, str)) and (isinstance(art, str) or art.get("svg") or art.get("image")):
             v = self.visual(art, cls="cover-visual")          # an illustration or a photo fills the cover panel
             art_html = v
@@ -199,14 +224,14 @@ class HtmlDeck:
             art_html = D.render(art, self.lang, 560, 760)
             art_cls = "cover-art plain"
         elif self.logo:
-            art_html = f'<img src="{self.logo}" alt="" style="width:56%;height:auto">'
+            art_html = self.logo_img('style="width:56%;height:auto"')
             art_cls = "cover-art light"
         else:
             art_html, art_cls = "", "cover-art"
         top = f'<span class="kicker a" style="--i:0">{self.t(s.get("top_line"))}</span>' if s.get("top_line") else ""
         body = (f'<div class="cover"><div class="cover-text">{top}'
                 f'<span class="kicker a" style="--i:0">{self.t(s.get("kicker", ""))}</span>'
-                f'<h1 class="a" style="--i:1">{self.t(s.get("title", ""), mark=True)}</h1>'
+                f'<h1 class="a{title_cls(s.get("title", ""))}" style="--i:1">{self.t(s.get("title", ""), mark=True)}</h1>'
                 f'<p class="lead a" style="--i:2">{self.t(s.get("subtitle", ""))}</p>'
                 f'<dl class="facts a" style="--i:3">{facts}</dl>{inst}</div>'
                 f'<div class="{art_cls} a" style="--i:1">{art_html}</div></div>')
@@ -315,7 +340,7 @@ class HtmlDeck:
 
     def keys(self, s):
         lis = "".join(f'<li class="a" style="--i:{min(i + 2, 6)}"><span>{self.t(x)}</span></li>' for i, x in enumerate(s["items"]))
-        logo = f'<img src="{self.logo}" alt="">' if self.logo else ""
+        logo = self.logo_img() if self.logo else ""
         panel = (f'<div class="panel a" style="--i:2"><h2>{self.t(s.get("closing", ""))}</h2>'
                  f'<div class="thanks">{logo}<span>{self.t(s.get("thanks", ""))}</span></div></div>')
         body = f'<div class="closing"><div>{self.head(s)}<ol class="keys">{lis}</ol></div>{panel}</div>'
@@ -357,6 +382,9 @@ class HtmlDeck:
             shell = re.sub(r"<!doctype html>\n<!--.*?-->\n", "<!doctype html>\n", shell, flags=re.S)
             shell = re.sub(r'<html lang="[^"]*" dir="[^"]*" data-label-slide="[^"]*">',
                            f'<html lang="{self.lang}" dir="{d}" data-label-slide="{html.escape(L["slide"])}"'
+                           f' data-label-backup="{html.escape(L.get("backup", "Backup"))}"'
+                           f' data-label-backup-short="{html.escape(L.get("backup_short", "B"))}"'
+
                            + (f' data-duration="{self.spec["duration_min"]}"' if self.spec.get("duration_min") else "") + ">", shell)
             shell = shell.replace("<title>{{TITLE}}</title>", f"<title>{html.escape(title)}</title>")
             shell = re.sub(r'(<div class="deck" id="deck">).*?(</div>\n</main>)',
@@ -372,11 +400,85 @@ class HtmlDeck:
         print(f"wrote {out} — {len(sections)} slides, {d.upper()}, engine {self.engine}")
 
 
+MIME = {".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf", ".png": "image/png",
+        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml"}
+
+
+def data_uri(path):
+    import base64
+    mime = MIME.get(path.suffix.lower(), "application/octet-stream")
+    return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
+
+
+def bundle(page, dest):
+    """one self-contained .html: stylesheets, fonts (base64 woff2), deck.js and every local image inlined, so the
+    file can be sent on its own (Telegram, LMS, email) and still opens with its fonts, presenter view included"""
+    page = Path(page).resolve()
+    base = page.parent
+    text = page.read_text(encoding="utf-8")
+    missing = []
+
+    def local(ref, rel_to):
+        if re.match(r"^(?:[a-z]+:|#|//)", ref):          # data:, http:, #fragment: leave as they are
+            return None
+        f = (rel_to / ref.split("#")[0].split("?")[0]).resolve()
+        if not f.exists():
+            missing.append(ref)
+            return None
+        return f
+
+    def css_urls(css, rel_to):
+        def sub(m):
+            f = local(m.group(2), rel_to)
+            return f'url("{data_uri(f)}")' if f else m.group(0)
+        return re.sub(r"""url\((["']?)([^"')]+)\1\)""", sub, css)
+
+    def link(m):
+        f = local(m.group(1), base)
+        if not f:
+            return m.group(0)
+        css = css_urls(f.read_text(encoding="utf-8"), f.parent)
+        return f"<style>/* {f.name} */\n{css}\n</style>"
+    text = re.sub(r'<link rel="stylesheet" href="([^"]+)">', link, text)
+
+    def script(m):
+        f = local(m.group(1), base)
+        if not f:
+            return m.group(0)
+        js = f.read_text(encoding="utf-8").replace("</script", "<\\/script")
+        return f"<script>/* {f.name} */\n{js}\n</script>"
+    text = re.sub(r'<script src="([^"]+)"></script>', script, text)
+
+    def img(m):
+        f = local(m.group(2), base)
+        return f'{m.group(1)}"{data_uri(f)}"' if f else m.group(0)
+    text = re.sub(r'(<img\b[^>]*?\bsrc=)"([^"]+)"', img, text)
+    text = re.sub(r'(<image\b[^>]*?\bhref=)"([^"]+)"', img, text)
+    text = re.sub(r'style="([^"]*url\([^"]*)"', lambda m: 'style="' + css_urls(m.group(1).replace("&quot;", '"'), base)
+                  .replace('"', "&quot;") + '"', text)
+    dest = Path(dest).resolve()
+    dest.write_text(text, encoding="utf-8")
+    mb = dest.stat().st_size / 1e6
+    print(f"wrote {dest} — one self-contained file, {mb:.1f} MB (fonts, images and scripts inlined)")
+    if missing:
+        print(f"! not found, left as links: {', '.join(sorted(set(missing)))}", file=sys.stderr)
+    if mb > 25:
+        print("! over 25 MB: large photos make the file slow to send; resize them (≤ 2400 px wide) and rebuild", file=sys.stderr)
+    return dest
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("spec")
     ap.add_argument("out")
     ap.add_argument("--engine", choices=["carousel", "impress"], default="carousel")
+    ap.add_argument("--single-file", nargs="?", const="", metavar="FILE",
+                    help="also write one self-contained .html (default: <out>/deck-standalone.html)")
     a = ap.parse_args()
     sp = Path(a.spec).resolve()
-    HtmlDeck(json.loads(sp.read_text(encoding="utf-8")), sp.parent, Path(a.out).resolve(), a.engine).build()
+    deck = HtmlDeck(json.loads(sp.read_text(encoding="utf-8")), sp.parent, Path(a.out).resolve(), a.engine)
+    deck.build()
+    if a.single_file is not None:
+        page = deck.out / ("impress.html" if a.engine == "impress" else "index.html")
+        bundle(page, a.single_file or deck.out / ("impress-standalone.html" if a.engine == "impress" else "deck-standalone.html"))
+

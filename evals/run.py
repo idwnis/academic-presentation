@@ -270,7 +270,11 @@ def _():
              {"kind": "line", "labels": ["1", "2", "3"], "series": [{"name": "s", "values": [1, 3, 2]}]},
              {"kind": "process", "items": [{"title": "a"}, {"title": "b"}]},
              {"kind": "scatter", "points": [{"x": 1, "y": 2}, {"x": 3, "y": 5}, {"x": 4, "y": 4}], "trend": True},
-             {"kind": "pie", "items": [{"label": "a", "value": 70}, {"label": "b", "value": 30}]}]
+             {"kind": "pie", "items": [{"label": "a", "value": 70}, {"label": "b", "value": 30}]},
+             {"kind": "gantt", "periods": ["۱", "۲", "۳", "۴"], "unit": "ماه",
+              "tasks": [{"title": "مرور", "start": 0, "end": 1}, {"title": "داده", "start": 1, "end": 3, "highlight": True}]},
+             {"kind": "grouped_bars", "groups": ["دقت", "F1"], "unit": "%", "highlight": 1,
+              "series": [{"name": "پایه", "values": [70, 66]}, {"name": "پیشنهادی", "values": [88, 84.5]}]}]
     for i, sp in enumerate(specs):
         p = render_png(sp, W / f"dg-{i}.png", "fa", None, 1, 800, 400)
         assert p.exists() and p.stat().st_size > 2000, sp["kind"]
@@ -671,6 +675,213 @@ def _():
     c = {"creator": "A. Person", "license": "CC BY 4.0", "source": "Wikimedia Commons"}
     assert FI.credit_line(c) == "Photo: A. Person, CC BY 4.0, via Wikimedia Commons"
     assert FI.credit_line(c, "fa") == "عکس: A. Person، CC BY 4.0، Wikimedia Commons"
+
+
+# ---------------------------------------------------------------- review fixes (Gemini/Antigravity run)
+@test("styles: dark styles put ink (not grey) on the divider panel")
+def _():
+    import styles as ST
+    for sid in (24, 30, 31):
+        s = next((x for x in ST.DATA["styles"] if x["id"] == sid), None)
+        if not s or not s.get("dark"):
+            continue
+        t = ST.build_theme(s["bg"], s["ink"], s["accent"], s.get("surface"), s.get("accent2"), s["name"])
+        assert t["onPanel"] == t["ink"] or ST.contrast(t["onPanel"], t["panel"]) >= ST.contrast(t["ink"], t["panel"]) - 0.5, (sid, t)
+        assert ST.contrast(t["onPanel"], t["panel"]) >= 7, (sid, t["checks"])
+    t = ST.build_theme("#0A192F", "#E6F1FF", "#64FFDA")
+    assert t["onPanel"] == "#E6F1FF", t["onPanel"]
+    light = ST.build_theme("#FFFFFF", "#19324D", "#0AADDD")
+    assert light["onPanel"] == "#FFFFFF", light["onPanel"]
+
+
+@test("check.py source: image paths and photo credits are not numbers")
+def _():
+    (W / "src-num.txt").write_text("=== page 3 ===\nBanks lost 42% of liquidity in the 2008 crisis.\n", encoding="utf-8")
+    sp = {"lang": "en", "slides": [
+        {"layout": "points", "title": "Liquidity fell 42%", "items": ["2008"], "cite": "p. 3", "notes": "x",
+         "visual": {"image": "source/images2/04-bank.jpg", "credit": "Photo: X, CC BY 3.0, via Wikimedia Commons", "alt": "a"}},
+        {"layout": "points", "title": "y", "items": ["z"], "cite": "p. 3", "notes": "x", "visual": "source/images2/11-run.jpg"}]}
+    (W / "num.json").write_text(json.dumps(sp), encoding="utf-8")
+    out = sh(S / "check.py", "source", "num.json", "--source", "src-num.txt")
+    assert "0 warning(s)" in out and "checked 0 quotation(s) and 2 number(s)" in out, out
+
+
+@test("check.py spec: word count leaves out kicker, cite, photo and presenter")
+def _():
+    long = " ".join(["word"] * 30)
+    sp = {"lang": "en", "slides": [{"layout": "points", "title": "Short title", "kicker": long, "cite": long,
+                                    "items": ["one two three"], "notes": "x", "presenter": "A",
+                                    "visual": {"image": "a.jpg", "credit": long, "alt": long}}]}
+    (W / "wc.json").write_text(json.dumps(sp), encoding="utf-8")
+    out = sh(S / "check.py", "spec", "wc.json")
+    assert "words on the slide" not in out, out
+    sp["slides"][0]["items"] = [long, long, long]
+    (W / "wc.json").write_text(json.dumps(sp), encoding="utf-8")
+    assert "words on the slide" in sh(S / "check.py", "spec", "wc.json")
+
+
+@test("check.py spec: in-text citations ↔ references")
+def _():
+    refs = ["Smith, J. (2020). A book. Press.", "رفیعی، ع. و عمادی، د. (۱۴۰۴). مقاله. کنفرانس.",
+            "Lee, K. (2019). Never cited. Journal."]
+    sp = {"lang": "fa", "slides": [
+        {"layout": "points", "title": "x", "items": ["طبق (Smith, 2020؛ ص ۳) و رفیعی و عمادی (۱۴۰۴)"], "cite": "ص ۳", "notes": "n"},
+        {"layout": "references", "title": "منابع", "items": refs}]}
+    (W / "cit.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "spec", "cit.json")
+    assert "has no entry" not in out and "entry 3 is never cited" in out and "entry 1 " not in out, out
+    sp["slides"][0]["items"].append("و (Brown & Lee, 2021) و Garcia et al. (2018) و [7]")
+    (W / "cit.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "spec", "cit.json")
+    assert "«Brown & Lee (2021)»" in out or "«Brown (2021)»" in out, out
+    assert "Garcia (2018)" in out and "[7] is cited" in out, out
+
+
+@test("pptx: bold title runs and long references build and check clean", has_browser)
+def _():
+    sp = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    sp["slides"][3]["title"] = "پژوهش‌های جهانی بر **یادگیری ماشین**، شبیه‌سازی و حاکمیت داده در بحران‌های مالی تاکید دارند"
+    sp["slides"][3]["kicker"] = "پیشینه"
+    refs = [f"نویسنده{i}، الف. ({1390 + i}). عنوان یک مقالهٔ طولانی دربارهٔ نقش سیستم‌های اطلاعاتی در مدیریت بحران. "
+            f"فصلنامهٔ مدیریت، {i}(۲)، ۱–۲۰." for i in range(7)]
+    refs += [f"Author{i}, A., & Other, B. ({2010 + i}). A long article title about information systems in financial "
+             f"crisis management. *Journal of Management*, {i}(2), 1–20." for i in range(7)]
+    sp["slides"][-1]["items"] = refs
+    (W / "pag.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "build_pptx.py", "pag.json", "pag.pptx")
+    assert "continuation slide" in out, out
+    out = sh(S / "check.py", "pptx", "pag.pptx")
+    assert "0 error(s)" in out, out
+    from pptx import Presentation
+    prs = Presentation(W / "pag.pptx")
+    titles = [" ".join(s.shapes[0].text_frame.text.split()) for s in prs.slides if s.shapes and s.shapes[0].has_text_frame]
+    assert any("(ادامه)" in t for t in titles), titles
+    return f"{len(prs.slides)} slides"
+
+
+@test("backup slides: HUD numbering, timing, outline, PowerPoint, rehearsal", has_browser)
+def _():
+    sp = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    for k in range(2):
+        sp["slides"].append({"layout": "points", "backup": True, "title": f"پیوست {k + 1}", "items": ["الف", "ب"],
+                             "cite": "ص ۱۲", "notes": "برای پرسش", "min": 5})
+    (W / "bk.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "spec", "bk.json")
+    assert "2 backup slide(s)" in out and "add up to 11.5" not in out, out
+    sh(S / "build_html.py", "bk.json", "deck-bk")
+    html = (W / "deck-bk" / "index.html").read_text(encoding="utf-8")
+    assert html.count('class="slide backup') == 2 and 'data-label-backup-short="پ"' in html
+    out = sh(S / "check.py", "deck", "deck-bk/index.html")
+    assert "0 error(s)" in out or "no issues" in out, out
+    sh(S / "export_slides.py", "deck-bk/index.html", "bk.pdf", "--spec", "bk.json")
+    toc = fitz().open(W / "bk.pdf").get_toc()
+    assert [1, "پیوست", 10] in toc, toc
+    sh(S / "build_pptx.py", "bk.json", "bk.pptx")
+    from pptx import Presentation
+    slides = list(Presentation(W / "bk.pptx").slides)
+    texts = lambda s: [x.text_frame.text for x in s.shapes if x.has_text_frame]
+    assert "پ۱" in texts(slides[9]) and "پ۲" in texts(slides[10]) and "۰۹ / ۰۹" in texts(slides[8]), texts(slides[8])
+    out = sh(S / "rehearsal.py", "bk.json", "bk-reh.docx")
+    assert "9 slides + 2 backup" in out and "10:00 planned" in out, out
+
+
+@test("html deck: --single-file opens alone (fonts, images, presenter)", has_browser)
+def _():
+    sh(S / "build_html.py", "slides-fa.json", "deck-one", "--single-file", "one.html")
+    iso = W / "isolated"; iso.mkdir(exist_ok=True)
+    shutil.copy2(W / "one.html", iso / "one.html")
+    html = (iso / "one.html").read_text(encoding="utf-8")
+    assert "data:font/woff2;base64," in html and 'src="media/' not in html and 'href="style.css"' not in html
+    assert '<script src=' not in html and "presenter" in html
+    out = sh(S / "check.py", "deck", iso / "one.html")
+    assert ("0 error(s)" in out or "no issues" in out) and "glyph coverage not checked" not in out, out
+
+
+@test("cover: logo once; opaque logo on a dark style gets a plate", has_browser)
+def _():
+    sp = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    sp["slides"] = [dict(sp["slides"][0], institute="دانشگاه نمونه")]
+    sp["slides"][0].pop("art", None); sp["slides"][0].pop("visual", None)
+    (W / "cov.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_html.py", "cov.json", "deck-cov")
+    html = (W / "deck-cov" / "index.html").read_text(encoding="utf-8")
+    sec = html.split('<section class="slide bare"')[1].split("</section>")[0]
+    assert sec.count("media/logo.png") == 1, sec.count("media/logo.png")
+    from PIL import Image
+    Image.new("RGB", (300, 200), "white").save(W / "logo-white.jpg")
+    sh(S / "styles.py", "theme", "--style", "24", "--out-json", "theme-dark.json")
+    sp.update(theme="theme-dark.json", logo="logo-white.jpg")
+    (W / "cov2.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "build_html.py", "cov2.json", "deck-cov2")
+    assert "light plate" in out and 'class="logo-badge"' in (W / "deck-cov2" / "index.html").read_text(encoding="utf-8")
+    sh(S / "build_pptx.py", "cov2.json", "cov2.pptx")
+
+
+@test("preview_styles: marker term, top line, logo once", has_browser)
+def _():
+    card = {"lang": "fa", "title": "نقش **MIS** در مدیریت بحران‌های مالی", "top_line": "به نام خدا", "kicker": "ارائه",
+            "facts": [["ارائه‌دهنده", "الف"]], "institute": "دانشگاه", "logo": "logo.png"}
+    (W / "card.json").write_text(json.dumps(card, ensure_ascii=False), encoding="utf-8")
+    sh(S / "preview_styles.py", "card.json", "--styles", "14", "--out", "prev")
+    h = (W / "prev" / "style-14.html").read_text(encoding="utf-8")
+    assert 'class="mark"' in h and "به نام خدا" in h and "**" not in h and h.count('src="logo.png"') == 1, h[-600:]
+
+
+@test("state.py: committee facts and several sources")
+def _():
+    d = W / "proj2"; d.mkdir(exist_ok=True)
+    sh(S / "state.py", "init", "--dir", d)
+    for k, v in (("card.language", "fa"), ("card.venue", "defense"), ("card.presenters", "سارا احمدی"),
+                 ("card.supervisors", '["دکتر الف", "دکتر ب"]'), ("card.advisors", "دکتر ج"), ("card.reviewers", "دکتر د")):
+        sh(S / "state.py", "set", k, v, "--dir", d)
+    facts = json.loads(sh(S / "state.py", "facts", "--dir", d))
+    assert ["استادان راهنما", "دکتر الف، دکتر ب"] in facts and ["استاد مشاور", "دکتر ج"] in facts, facts
+    assert "professor" not in sh(S / "state.py", "show", "--dir", d).split("card fields still needed:")[-1].split("\n")[0]
+    (d / "a.txt").write_text("=== page 5 ===\nسازمان نظامی از فعالیت‌های هماهنگ است.\n", encoding="utf-8")
+    (d / "b.txt").write_text("=== page 40 ===\nModern organizations learn from crises quickly.\n", encoding="utf-8")
+    sh(S / "state.py", "add-source", "a", "--extract", "a.txt", "--key", "Karimi", "--dir", d)
+    sh(S / "state.py", "add-source", "b", "--extract", "b.txt", "--key", "Smith", "--dir", d)
+    sp = {"lang": "fa", "slides": [
+        {"layout": "quote", "text": "سازمان نظامی از فعالیت‌های هماهنگ است", "cite": "Karimi, ص ۵"},
+        {"layout": "quote", "text": "Modern organizations learn from crises quickly", "cite": "Smith, p. 40"},
+        {"layout": "points", "title": "x", "items": ["y"], "cite": "Karimi, p. 40", "notes": "n"}]}
+    (d / "ms.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "source", d / "ms.json", ok=(1,))
+    assert "a.txt, b.txt" in out and "slide 3: cites page 40, which is outside the extracted pages of a.txt" in out, out
+    assert "slide 1: quotation not found" not in out and "slide 2: cites" not in out, out
+
+
+@test("extract_source: --dump-images saves scanned pages to read")
+def _():
+    f = fitz()
+    from PIL import Image
+    Image.new("RGB", (620, 877), "white").save(W / "scan.png")
+    doc = f.open(); p = doc.new_page(); p.insert_image(p.rect, filename=str(W / "scan.png"))
+    p2 = doc.new_page(); p2.insert_text((72, 72), "A text layer with enough characters to count as a text page. " * 3)
+    doc.save(W / "scan.pdf")
+    out = sh(S / "extract_source.py", "scan.pdf", "--pages", "1-2", "--ocr-lang", "zzz", "--dump-images", "scans",
+             "--out", "scan.txt")
+    assert (W / "scans" / "page-001.png").exists() and ("To add it" in out or "not installed" in out), out
+    assert "[scanned page without text" in (W / "scan.txt").read_text(encoding="utf-8")
+    sp = {"lang": "en", "slides": [{"layout": "points", "title": "t", "items": ["x"], "cite": "p. 2", "notes": "n"}]}
+    (W / "scan.json").write_text(json.dumps(sp), encoding="utf-8")
+    assert "not transcribed yet" in sh(S / "check.py", "source", "scan.json", "--source", "scan.txt")
+
+
+@test("run_stage: document and slides stages end to end", has_browser)
+def _():
+    out = sh(S / "run_stage.py", "doc", "doc-fa.json", "--out", "stage-doc", "--skip-source", "--no-fix",
+             "--pages-dir", "stage-pages")
+    assert "document stage: 7 step(s) passed" in out and (W / "stage-doc.docx").exists(), out
+    out = sh(S / "run_stage.py", "slides", "slides-fa.json", "--platform", "pptx", "--out", "stage-slides",
+             "--skip-source", "--no-fix", "--deck-dir", "stage-deck", "--pages-dir", "stage-sp")
+    assert "slides stage: 8 step(s) passed" in out and (W / "stage-slides.pptx").exists(), out
+    bad = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    bad["slides"][3]["items"] = ["متن بسیار طولانی " * 200]
+    (W / "stage-bad.json").write_text(json.dumps(bad, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "run_stage.py", "slides", "stage-bad.json", "--platform", "pptx", "--skip-source", "--no-fix",
+             "--deck-dir", "stage-bad", "--out", "stage-bad", ok=(1,))
+    assert "stopped at" in out and "export_slides" not in out, out
 
 
 # ---------------------------------------------------------------- report

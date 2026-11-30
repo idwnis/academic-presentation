@@ -237,6 +237,8 @@ h3 { font-size: 32px; line-height: 1.4; font-weight: 500; }
 .dots button { width: 8px; height: 8px; border-radius: 4px; border: 0; padding: 0; cursor: pointer; background: rgba(255, 255, 255, .2); transition: width .5s var(--spring), background-color .15s var(--ease); }
 .dots button.seen { background: rgba(255, 255, 255, .45); }
 .dots button.on { width: 24px; background: #fff; }
+.dots button.bk { display: none; }          /* backup slides: reached from the presenter view, not the dots */
+
 .hud-count { font-variant-numeric: tabular-nums; min-width: 56px; text-align: center; }
 .progress { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 11; }
 .progress i { display: block; height: 100%; background: var(--on-panel-2); transform-origin: left; transform: scaleX(0); transition: transform 1s var(--spring); }
@@ -417,7 +419,13 @@ aside.notes { display: none; }
 .pv iframe { width: 100%; height: 100%; border: 0; border-radius: 12px; background: var(--room); }
 .pv-now { display: grid; align-items: center; }
 .pv-now iframe { aspect-ratio: 16 / 9; height: auto; }
-.pv-side { display: grid; grid-template-rows: auto auto 1fr; gap: 16px; min-height: 0; }
+.pv-side { display: grid; grid-template-rows: auto auto 1fr auto; gap: 16px; min-height: 0; }
+.pv-backup { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-height: 30vh; overflow: auto; }
+.pv-backup .pv-label { flex-basis: 100%; }
+.pv-backup button { font: inherit; font-size: 15px; color: #eee; background: #2c2c2e; border: 0; border-radius: 8px;
+  padding: 6px 12px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-backup button:hover { background: #3a3a3c; }
+.pv-backup button.on { background: #eee; color: #111; }
 .pv-next { display: grid; gap: 6px; }
 .pv-next iframe { aspect-ratio: 16 / 9; height: auto; opacity: .85; }
 .pv-label { font-size: 14px; color: #aaa; }
@@ -488,3 +496,43 @@ aside.notes { display: none; }
 .divider .illus svg .soft { fill: rgba(255, 255, 255, .08); } .divider .illus svg .paper { fill: var(--panel); }
 .divider .illus svg .line { stroke: var(--on-panel-2); } .divider .illus svg .stroke { stroke: var(--on-panel); }
 .with-visual .visual.photo { height: 560px; align-self: center; }
+
+/* long cover titles (build_html.py title_cls): a step down so the facts and institute stay on the slide */
+.cover h1.long { font-size: 68px; }
+.cover h1.xlong { font-size: 56px; }
+
+/* an opaque light logo (JPG on white) on a dark style: a deliberate light plate, not a stark white box */
+.logo-badge { display: inline-grid; place-items: center; background: #FFFFFF; padding: 12px;
+  border-radius: calc(var(--radius-card) / 2); box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
+.logo-badge img { display: block; width: 100%; height: auto; }
+.inst .logo-badge { padding: 8px; }
+.inst .logo-badge img, .thanks .logo-badge img { height: 56px; width: auto; }
+
+/* gantt (research timeline): the grid follows the reading direction */
+.dg-gantt { display: grid; column-gap: 0; row-gap: 0; align-items: center; }
+.dg-gunit { font-size: 16px; color: var(--ink-3); align-self: end; padding-bottom: 12px; }
+.dg-gp { font-size: 18px; color: var(--ink-3); text-align: center; align-self: end; padding-bottom: 12px;
+  border-bottom: 1.5px solid var(--line-strong); font-variant-numeric: tabular-nums; }
+.dg-gt { font-size: 22px; line-height: 1.3; padding-inline-end: 20px; color: var(--ink); }
+.dg-gt.dg-hl { color: var(--accent-ink); font-weight: 500; }
+.dg-glane { align-self: stretch; border-bottom: 1px solid var(--line);
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px); }
+.dg-gbar { height: 26px; margin: 0 4px; border-radius: 6px; background: var(--ink-3); display: flex; align-items: center;
+  justify-content: center; overflow: hidden; }
+.dg-gbar.dg-hl { background: var(--accent); }
+.dg-gbar.dg-hl span { color: var(--room); }
+
+.dg-gbar span { font-size: 16px; color: var(--paper); padding: 0 8px; white-space: nowrap; }
+
+/* grouped bars */
+.dg-col { fill: var(--ink-3); }
+.dg-col.dg-hl { fill: var(--accent); }
+.dg-val { fill: var(--ink-2); font-size: 16px; font-family: var(--font-body); }
+.dg-val.dg-hl { fill: var(--accent-ink); font-weight: 500; }
+.dg-grid.dg-base { stroke: var(--line-strong); stroke-width: 1.5; }
+.dg-gleg { position: absolute; top: 0; inset-inline: 0; display: flex; justify-content: center; gap: 32px; list-style: none;
+  font-size: 18px; color: var(--ink-2); }
+.dg-gleg li { display: flex; align-items: center; gap: 10px; }
+.dg-gleg i { width: 16px; height: 16px; border-radius: 4px; background: var(--ink-3); }
+.dg-gleg li.dg-hl i { background: var(--accent); }
+.dg-gleg li.dg-hl { color: var(--accent-ink); font-weight: 500; }

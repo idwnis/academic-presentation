@@ -16,12 +16,28 @@
   var pad = function (n) { return n < 10 ? num(0) + num(n) : num(n); };
   var L = {
     slide: root.dataset.labelSlide || "Slide",
+    backup: root.dataset.labelBackup || "Backup",
+    backupShort: root.dataset.labelBackupShort || "B",
   };
 
   var stage = document.getElementById("stage");
   var deck = document.getElementById("deck");
   var slides = Array.prototype.slice.call(deck.querySelectorAll(".slide"));
   var total = slides.length;
+  // backup slides ("backup": true, after the closing) are numbered B1, B2… and stay out of the talk's count
+  var isBackup = function (i) { return slides[i] && slides[i].classList.contains("backup"); };
+  var mainTotal = slides.filter(function (s) { return !s.classList.contains("backup"); }).length || total;
+  var lastMain = (function () { for (var k = total - 1; k >= 0; k--) if (!isBackup(k)) return k; return total - 1; })();
+  function label(i) {                 // "05 / 15" for the talk, "B1" (پ۱) for a backup slide
+    if (isBackup(i)) {
+      var b = 0;
+      for (var k = 0; k <= i; k++) if (isBackup(k)) b++;
+      return L.backupShort + num(b);
+    }
+    var m = 0;
+    for (var j = 0; j <= i; j++) if (!isBackup(j)) m++;
+    return pad(m) + " / " + pad(mainTotal);
+  }
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // localized digits for anything marked .num (page numbers, step numbers, figures)
@@ -33,7 +49,7 @@
     if (!s.classList.contains("bare")) {
       var n = document.createElement("span");
       n.className = "pageno";
-      n.textContent = pad(i + 1) + " / " + pad(total);
+      n.textContent = label(i);
       s.appendChild(n);
     }
   });
@@ -65,7 +81,8 @@
 
   // ---------- QA (index.html?print&qa): measure every slide, write JSON for scripts/check.py ----------
   function runQA() {
-    var META = ".kicker, .cite, .pageno, .facts dt, .toc span, .dg-tick, .gloss span, small, figcaption, .inst span, time, th, .dg-yaxis, .dg-xaxis, .refs li, .steps p, .card p, .dg span, .dg-note";
+    var META = ".kicker, .cite, .pageno, .facts dt, .toc span, .dg-tick, .gloss span, small, figcaption, .inst span, time, th, .dg-yaxis, .dg-xaxis, .refs li, .steps p, .card p, .dg span, .dg-note, .dg-gp, .dg-gunit, .dg-gleg li";
+
     function rgb(c) {   // rgb()/rgba() in 0–255, color(srgb …) in 0–1
       var m = (c.match(/[\d.]+/g) || []).map(Number);
       if (/^color\(/.test(c)) { m = m.map(function (v, i) { return i < 3 ? v * 255 : v; }); }
@@ -117,8 +134,12 @@
         });
         s.querySelectorAll("img").forEach(function (im) { if (!im.hasAttribute("alt")) issues.push({ type: "img-alt", sev: "warn", src: im.getAttribute("src") }); });
         var clone = s.cloneNode(true);
-        clone.querySelectorAll("aside.notes, .pageno").forEach(function (n) { n.remove(); });
-        words = (clone.textContent.match(/\S+/g) || []).length;
+        // the words the audience reads: not the kicker, source line or photo credit (check.py spec counts the same)
+        clone.querySelectorAll("aside.notes, .pageno, .kicker, .cite, .credit").forEach(function (n) { n.remove(); });
+        var tw = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT), parts = [];
+        while (tw.nextNode()) parts.push(tw.currentNode.textContent);    // cells and spans are separate words
+        words = (parts.join(" ").match(/\S+/g) || []).length;
+
         var kinds = ["cover", "toc", "divider", "points", "steps", "versus", "stat", "tbl", "quote", "figure", "diagram", "keys", "qs", "gloss", "refs"]
           .filter(function (k) { return s.classList.contains(k) || s.querySelector("." + k); });
         out.push({ slide: i + 1, title: s.dataset.title || "", layout: kinds[0] || "other", words: words,
@@ -168,7 +189,8 @@
   slides.forEach(function (s, i) {
     var b = document.createElement("button");
     b.type = "button";
-    b.setAttribute("aria-label", (s.dataset.title || "") + " — " + L.slide + " " + num(i + 1));
+    b.setAttribute("aria-label", (s.dataset.title || "") + " — " + (isBackup(i) ? L.backup + " " : L.slide + " ") + label(i));
+    if (isBackup(i)) b.className = "bk";
     b.addEventListener("click", function () { go(i); });
     dots.appendChild(b);
   });
@@ -219,8 +241,8 @@
       dots.children[k].classList.toggle("seen", k < cur);
     }
     hudTitle.textContent = s.dataset.title || "";
-    hudCount.textContent = pad(cur + 1) + " / " + pad(total);
-    bar.style.transform = "scaleX(" + (cur + 1) / total + ")";
+    hudCount.textContent = label(cur);
+    bar.style.transform = "scaleX(" + (isBackup(cur) ? 1 : Math.min(1, (cur + 1) / mainTotal)) + ")";
     if (notes) {
       var n = s.querySelector("aside.notes");
       notes.innerHTML = n ? n.innerHTML : "";
@@ -267,7 +289,7 @@
     if (k === nextKey || k === " " || k === "PageDown" || k === "ArrowDown") { e.preventDefault(); advance(); }
     else if (k === prevKey || k === "PageUp" || k === "ArrowUp") { e.preventDefault(); back(); }
     else if (k === "Home") go(0);
-    else if (k === "End") go(total - 1);
+    else if (k === "End") go(lastMain);                  // the closing slide, not the last backup
     else if (e.code === "KeyF") {
       if (!document.fullscreenElement) root.requestFullscreen && root.requestFullscreen();
       else document.exitFullscreen && document.exitFullscreen();
@@ -325,10 +347,10 @@
   function presenter() {
     var base = location.href.split("#")[0].split("?")[0];
     var duration = parseFloat(root.dataset.duration || "0");          // minutes, from slides.json
-    var mins = slides.map(function (s) { return parseFloat(s.dataset.min || "0"); });
+    var mins = slides.map(function (s) { return s.classList.contains("backup") ? 0 : parseFloat(s.dataset.min || "0"); });
     var planned = mins.reduce(function (a, b) { return a + b; }, 0);
     if (!planned && duration) {                                         // spread the talk evenly
-      mins = slides.map(function (s) { return s.classList.contains("bare") || s.classList.contains("divider") ? 0.5 : 1; });
+      mins = slides.map(function (s) { return s.classList.contains("backup") ? 0 : s.classList.contains("bare") || s.classList.contains("divider") ? 0.5 : 1; });
       var u = mins.reduce(function (a, b) { return a + b; }, 0);
       mins = mins.map(function (m) { return m * duration / u; });
     }
@@ -339,8 +361,25 @@
       '<div class="pv-now"><iframe id="pvNow" title="current"></iframe></div>' +
       '<div class="pv-side"><div class="pv-next"><span class="pv-label" id="pvNextLabel"></span><iframe id="pvNext" title="next"></iframe></div>' +
       '<div class="pv-clock"><span id="pvWho"></span><b id="pvElapsed">00:00</b><span id="pvPace"></span><span id="pvCount"></span><span id="pvTime"></span></div>' +
-      '<div class="pv-notes" id="pvNotes"></div></div></div>';
+      '<div class="pv-notes" id="pvNotes"></div><div class="pv-backup" id="pvBackup"></div></div></div>';
     var now = document.getElementById("pvNow"), nxt = document.getElementById("pvNext");
+    // committee Q&A: jump straight to any backup slide (and back to the closing slide)
+    var bk = document.getElementById("pvBackup"), bkIdx = [];
+    slides.forEach(function (s, i) { if (isBackup(i)) bkIdx.push(i); });
+    if (bkIdx.length) {
+      var head = document.createElement("span");
+      head.className = "pv-label";
+      head.textContent = L.backup;
+      bk.appendChild(head);
+      [lastMain].concat(bkIdx).forEach(function (i) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.dataset.i = i;
+        b.textContent = (i === lastMain ? "↩ " : label(i) + "  ") + (slides[i].dataset.title || "");
+        b.addEventListener("click", function () { move(i); });
+        bk.appendChild(b);
+      });
+    } else bk.remove();
     function mmss(sec) { sec = Math.max(0, Math.round(sec)); return pad(Math.floor(sec / 60)) + ":" + pad(sec % 60); }
     function show(i) {
       at = Math.max(0, Math.min(total - 1, i));
@@ -352,7 +391,10 @@
       document.getElementById("pvWho").textContent = who;
       var n = slides[at].querySelector("aside.notes");
       document.getElementById("pvNotes").innerHTML = n ? n.innerHTML : "";
-      document.getElementById("pvCount").textContent = pad(at + 1) + " / " + pad(total);
+      document.getElementById("pvCount").textContent = label(at);
+      Array.prototype.forEach.call(document.querySelectorAll("#pvBackup button"), function (b) {
+        b.classList.toggle("on", +b.dataset.i === at);
+      });
       tick();
     }
     function tick() {
@@ -377,7 +419,7 @@
       var d = e.data || {};
       if (d.deck === "slide") {
         show(d.i);
-        document.getElementById("pvCount").textContent = pad(at + 1) + " / " + pad(total) + (d.steps ? "  ·  " + num(d.step) + "/" + num(d.steps) : "");
+        document.getElementById("pvCount").textContent = label(at) + (d.steps ? "  ·  " + num(d.step) + "/" + num(d.steps) : "");
       }
     });
     if (link) link.postMessage({ deck: "hello" }, "*");
@@ -388,8 +430,10 @@
       else if (k === prevKey || k === "PageUp" || k === "ArrowUp") { e.preventDefault(); step(-1); }
       else if (e.code === "KeyT") { t0 = t0 ? null : Date.now(); if (!timer) timer = setInterval(tick, 1000); tick(); }   // start / reset
       else if (k === "Home") move(0);
-      else if (k === "End") move(total - 1);
+      else if (k === "End") move(lastMain);
+      else if (/^[1-9]$/.test(k) && bkIdx.length >= +k) move(bkIdx[+k - 1]);     // 1–9: backup slide B1–B9
     });
+
     var start = parseInt((location.hash.match(/s(\d+)/) || [])[1], 10);
     show(start >= 1 ? start - 1 : 0);
     setInterval(tick, 15000);

@@ -3,7 +3,7 @@ name: academic-presentation
 description: Use when someone needs a class presentation, seminar talk, thesis or proposal defense, conference talk or lecture built from a source (book chapter, paper, PDF, notes) — as a designed Word/PDF handout and optionally slides in HTML (impress.js), PowerPoint, Google Slides or Keynote. Triggers on "make a presentation from this chapter", "ارائه بساز", "presentation for my professor", "slides for my defense", or a source file plus a page range. Handles RTL languages (Persian, Arabic, Urdu, Hebrew), institute logos, presenter/professor details and academic presentation standards.
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   includes: "Adapted design rules from unslop by Damir Sokolovsky (CC BY 4.0, heydamir.design/unslop) and Apple design principles"
 ---
 
@@ -45,7 +45,7 @@ Each ⛔ is a stop. Send the message, end your turn, and wait for the user's ans
 | 8 | Slides | the deck, notes and PDF export, checked visually | ⛔ the user reviews it; revisions loop here |
 | 9 | Handoff | file list, how to present, what to check | done |
 
-Ask through whatever question tool your environment has (AskUserQuestion, a choices UI). Otherwise use a short numbered message and stop. Batch the questions and never send a drip of single ones. Keep it to about 6 numbered questions per message; one question may group related fields (professor, institute and faculty).
+Ask through whatever question tool your environment has (AskUserQuestion, a choices UI). Otherwise use a short numbered message and stop. A multiple-choice-only tool (Antigravity's `ask_question`) suits the discrete gates (slides yes/no, style, platform, visuals); free-text fields (names, titles, dates, page ranges) go in one numbered message. Whatever you *show* the user (logo, previews, contact sheets, rendered pages) must reach them as a link or attachment, not only as an image you read yourself (platforms.md). Batch the questions and never send a drip of single ones. Keep it to about 6 numbered questions per message; one question may group related fields (professor, institute and faculty).
 
 - **First message:** you may open the file to identify it, and combine the stage 1 questions (range) with the intake questions you already know are missing (language, professor, institute, duration, date). Gates limit what you *build*, not how many questions one message holds.
 - **Silence:** keep waiting. When the user comes back, repeat the open question in one short line. In a non-interactive run (no user to ask), stop at the gate and report the open question as the result.
@@ -57,7 +57,7 @@ Ask through whatever question tool your environment has (AskUserQuestion, a choi
 
 Read [references/intake.md](references/intake.md) §Source. Two paths:
 
-- **The user gives a source** (a PDF, DOCX, PPTX, TXT, HTML file, a link, pasted text): confirm what it is and ask for the range (chapter or pages; say whether those are printed page numbers or PDF pages). Extract it with `scripts/extract_source.py … --out source/extract.txt` (a link is saved into `source/` first), record it with `state.py file extract source/extract.txt` (`check.py source` reads it from there), and report the pages, word count, OCR, and every `!` line. A Word, text or web source has no reliable pages: the script extracts it whole and says so; agree on the part by section. With several approved sources, extract each and pass them as `check.py source spec.json --source a.txt,b.txt`.
+- **The user gives a source** (a PDF, DOCX, PPTX, TXT, HTML file, a link, pasted text): confirm what it is and ask for the range (chapter or pages; say whether those are printed page numbers or PDF pages). Extract it with `scripts/extract_source.py … --out source/extract.txt` (a link is saved into `source/` first), record it with `state.py file extract source/extract.txt` (`check.py source` reads it from there), and report the pages, word count, OCR, and every `!` line. A Word, text or web source has no reliable pages: the script extracts it whole and says so; agree on the part by section. With several approved sources (a seminar or literature review), extract each and record it: `state.py add-source <id> --path … --range … --extract source/<id>.txt --key <author surname>`. `check.py source` then reads every recorded extract and checks each cited page against the source the source line names (by its key); `--source a.txt,b.txt` still works for a one-off check.
 - **The user gives only a topic**: search, then present 3–5 candidate sources (author, year, type, why it fits, how reachable it is). Discuss them, and use only what the user approves. Never invent a source, a page number or a quotation.
 
 Before stage 2, reply with a 3–5 line summary of what the approved range covers. This catches the wrong-chapter mistake early.
@@ -73,6 +73,8 @@ Presentation language: …            (sets direction: RTL / LTR)
 Title: …                            (proposed from the source; the user may change it)
 Presenter name(s): …               (several → who presents which section)
 Professor / instructor: … or none   (with title, e.g. Dr.)
+Committee (defense / proposal only, instead of the professor line):
+  supervisor(s): … · advisor(s): … or none · reviewers: …
 Institute: … or none                → logo: found at <url>, shown for approval / none
 Faculty / department: … or none
 Degree level: bachelor / master / PhD / other
@@ -89,6 +91,10 @@ Faculty template: .pptx / .docx the department requires … or none
 **Template:** if the department requires a template, ask for the file. Inspect it with `scripts/template.py inspect <file>`. It then supplies the colors, the masters and the styles: the builders take `"template": "<file>"` and stage 7 offers only the font pair and the platform, unless the user says the template is optional.
 
 **Logo:** if an institute is given, find the official logo (intake.md §Logo), say where it comes from, download it into `source/`, and ask "is this the right logo?" before using it. Name every download as you make it (the logo, an approved source, fonts other than the bundled pair). Never draw or generate a logo.
+
+**Defense or proposal:** the card also takes the committee by role: supervisor(s), advisor(s), internal and external reviewers (`state.py set card.supervisors "…"`, `card.advisors`, `card.reviewers`). They become separate lines in the cover facts of doc.json and slides.json, not one "professor" line. Plan 3–6 backup slides for the committee's likely questions (`"backup": true`, targets.md).
+
+Before sending the card: ☐ every field filled or "none" · ☐ the logo reaches the user as a link or attachment · ☐ all missing fields asked in this one message.
 
 ### 3. Standards
 
@@ -120,6 +126,8 @@ Name files in the presentation language (for example `ارائه-<topic>.docx`).
 
 When you send the document, ask in the same message whether they want slides (stage 6), and record the answer with the document's approval.
 
+Before sending: ☐ `check.py source`, `check.py pdf` passed, and you looked at `pages/sheet.png` · ☐ both files and the sheet reach the user as links · ☐ the slides question is in this message.
+
 ### 7. Style and platform ⛔
 
 If they want slides, read [references/styles.md](references/styles.md). With a required template, skip the style options. Show one preview of the template's look, and ask only for the font pair and the platform.
@@ -127,6 +135,10 @@ If they want slides, read [references/styles.md](references/styles.md). With a r
 - Run `scripts/styles.py suggest --venue … --degree … --field … [--logo …] [--images N]` (N = usable images: the source's figures plus photos the user wants; image-led styles need 3 or more) and `scripts/fonts.py pick --style <id>` for each result. Show 3–4 options. Each gets a name, one line on why it fits this user, its three colors, its font pair, and a rendered preview of the cover slide in that style (an image, or a small HTML file).
 - Ask for the platform in the same message, recommending the **HTML deck**: it is the main way to present (any browser, offline, presenter view, motion, the best typography) and it exports its own PDF. Alternatives: **impress.js** (3D canvas transitions), **PowerPoint** (when the professor or the department wants a .pptx, or the user prefers it), **Google Slides** and **Keynote** (both built as .pptx), or **PDF only**. A faculty .pptx template means PowerPoint.
 - Ask about visuals in the same message: **illustrations** drawn for this talk (default), **photos** (openly licensed, credited), or **none**. Read [references/illustration.md](references/illustration.md).
+- If the document was built in another style, ask in the same message whether to rebuild it in the chosen one (styles.md). One `theme.json` at the project root serves both.
+
+Before sending: ☐ style, platform and visuals asked together, in one message · ☐ `previews/options.png` reaches the user as a link or attachment · ☐ the numbers in the message match the numbers on the preview sheet.
+
 
 ### 8. Slides ⛔
 
@@ -145,7 +157,7 @@ Read [references/slide-design.md](references/slide-design.md), [references/diagr
 ### 9. Handoff
 
 List each file with one line on what it is for: the document, the deck and its PDF, and the rehearsal pack. Say how to present on the chosen platform (targets.md has the details):
-- **HTML deck:** **F** fullscreen, **N** notes, **P** presenter view (current and next slide, notes, timer, pace), **T** resets the timer.
+- **HTML deck:** **F** fullscreen, **N** notes, **P** presenter view (current and next slide, notes, timer, pace, backup slides), **T** resets the timer. To send it as one file (Telegram, LMS, email), build with `--single-file` and give them `deck-standalone.html`.
 - **PowerPoint:** Slide Show → *Use Presenter View*, then F5. Install the fonts on that computer first (`fonts.py install`, after asking), or present the PDF.
 - **Keynote:** Play → *Use Alternate Display*. **Google Slides:** Slideshow → *Presenter view*.
 
@@ -153,7 +165,7 @@ In every case, rehearse once against the rehearsal pack's timing table. Offer ha
 
 ## Commands
 
-Every script by task, with flags: [references/commands.md](references/commands.md). Each environment's tool names, file-upload behavior and install paths are in [references/platforms.md](references/platforms.md). Run `scripts/doctor.py` once at the start: where Chrome or Office is missing (claude.ai's sandbox, a bare server), it says which outputs and checks can't run there. Tell the user before stage 5, never after.
+Every script by task, with flags: [references/commands.md](references/commands.md). Once a spec is written, `scripts/run_stage.py doc doc.json --out …` or `run_stage.py slides slides.json --platform html|pptx|impress --out …` runs that stage's whole chain of checks and builds and stops at the first ✗; use the single scripts to fix and recheck one step. You still look at the contact sheet yourself. Each environment's tool names, file-upload behavior and install paths are in [references/platforms.md](references/platforms.md). Run `scripts/doctor.py` once at the start: where Chrome or Office is missing (claude.ai's sandbox, a bare server), it says which outputs and checks can't run there. Tell the user before stage 5, never after.
 
 ## Mistakes this skill exists to prevent
 

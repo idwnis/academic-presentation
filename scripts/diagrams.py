@@ -18,6 +18,10 @@ Kinds and their spec (all text fields accept plain text):
   process    {"items": [{"title", "text"}]}                                         chevrons, reading direction
   scatter    {"points": [{"x", "y", "label"}], "x_label": "…", "y_label": "…", "trend": true, "highlight": 0}
   pie        {"items": [{"label", "value"}], "unit": "%", "highlight": 0}            donut + legend, ≤ 6 parts
+  gantt      {"periods": ["M1", …], "tasks": [{"title", "start": 0, "end": 2, "highlight": true, "label": ""}],
+              "unit": "month"}                                                     work plan; end inclusive
+  grouped_bars {"groups": ["A", "B"], "series": [{"name", "values": […]}], "unit": "%", "highlight": 0}
+
 
 Positions are computed for the box size (default 1456×560 deck px). In RTL decks every
 diagram mirrors except `line` and `scatter` (axes stay left → right, as in most Persian/Arabic
@@ -320,9 +324,90 @@ def pie(spec, c):
     return f'<div class="dg dg-pie" style="width:{c.w}px;height:{c.h}px">{svg}<ul class="dg-legend">{leg}</ul></div>'
 
 
+# ---------- gantt (research timeline) ----------
+def gantt(spec, c):
+    """a proposal's work plan: tasks as bars over periods (months, terms). start/end are period indexes,
+    end inclusive. Runs in reading direction (right → left in RTL) unless "mirror": false"""
+    periods, tasks = spec["periods"], spec["tasks"]
+    n, m = len(periods), len(tasks)
+    if not n or not m:
+        raise ValueError("gantt needs periods and tasks")
+    fixed = spec.get("mirror") is False and c.rtl          # keep the time axis left → right in an RTL deck
+    label_w = min(340, int(c.w * 0.26))
+    head_h = 56
+    row_h = max(36, min(76, (c.h - head_h) / m))
+    style = (f"width:{c.w}px;height:{head_h + row_h * m:.0f}px;grid-template-columns:{label_w}px repeat({n}, 1fr);"
+             f"grid-template-rows:{head_h}px repeat({m}, {row_h:.0f}px)" + (";direction:ltr" if fixed else ""))
+    out = [f'<div class="dg dg-gantt" style="{style}">']
+    unit = spec.get("unit", "")
+    out.append(f'<div class="dg-gunit" style="grid-row:1;grid-column:1" dir="auto">{e(unit)}</div>')
+    for j, p in enumerate(periods):
+        out.append(f'<div class="dg-gp" style="grid-row:1;grid-column:{j + 2}" dir="auto">{e(c.n(p))}</div>')
+    for i, t in enumerate(tasks):
+        r = i + 2
+        s, f = int(t.get("start", 0)), int(t.get("end", t.get("start", 0)))
+        s, f = max(0, min(s, n - 1)), max(0, min(max(f, s), n - 1))
+        hl = " dg-hl" if t.get("highlight") else ""
+        out.append(f'<div class="dg-gt{hl}" style="grid-row:{r};grid-column:1" dir="auto">{e(t["title"])}</div>')
+        out.append(f'<div class="dg-glane" style="grid-row:{r};grid-column:2 / {n + 2};background-size:calc(100% / {n}) 100%"></div>')
+
+        label = f'<span>{e(c.n(t["label"]))}</span>' if t.get("label") else ""
+        out.append(f'<div class="dg-gbar{hl}" style="grid-row:{r};grid-column:{s + 2} / {f + 3}">{label}</div>')
+    return "".join(out) + "</div>"
+
+
+# ---------- grouped bars ----------
+def grouped_bars(spec, c):
+    """two to four series compared across groups (methods × metrics, two cohorts × years): zero-based
+    columns, the value printed on each, one series highlighted. Groups run in reading direction"""
+    groups, series = spec["groups"], spec["series"]
+    hl = spec.get("highlight")
+    unit = spec.get("unit", "")
+    G, S = len(groups), len(series)
+    vals = [float(v) for s in series for v in s["values"]]
+    if any(len(s["values"]) != G for s in series):
+        raise ValueError("grouped_bars: every series needs one value per group")
+    if min(vals) < 0:
+        raise ValueError("grouped_bars draws zero-based columns; negative values need another chart")
+    ticks = nice_ticks(0, max(vals) or 1)
+    top_v = ticks[-1] or 1
+    W, H = c.w, c.h
+    pad_l, pad_r, pad_t, pad_b = 76, 24, 64, 64
+    mirror = c.rtl and spec.get("mirror", True)
+    X0, X1 = pad_l, W - pad_r
+    gw = (X1 - X0) / G
+    inner = gw * 0.74
+    bw = inner / S
+    Y = lambda v: pad_t + (1 - v / top_v) * (H - pad_t - pad_b)
+    fmt = lambda v: int(v) if float(v).is_integer() else v
+    shade = lambda k: 1 if k == hl else (0.9 - 0.5 * (k / max(1, S - 1)) if hl is None else 0.85 - 0.45 * (k / max(1, S - 1)))
+    out = [f'<div class="dg dg-gbars" style="width:{W}px;height:{H}px">'
+           f'<svg class="dg-svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" direction="ltr">']
+    for v in ticks:
+        out.append(f'<line x1="{X0}" x2="{X1}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" class="dg-grid{" dg-base" if v == 0 else ""}"/>')
+        out.append(f'<text x="{X0 - 12}" y="{Y(v) + 5:.1f}" text-anchor="end" class="dg-tick">{e(c.n(fmt(v)))}{e(unit)}</text>')
+    for g, name in enumerate(groups):
+        gi = G - 1 - g if mirror else g
+        gx = X0 + gi * gw + (gw - inner) / 2
+        for k, s in enumerate(series):
+            ki = S - 1 - k if mirror else k
+            v = float(s["values"][g])
+            x, y = gx + ki * bw + bw * 0.08, Y(v)
+            cls = "dg-col dg-hl" if k == hl else "dg-col"
+            out.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw * 0.84:.1f}" height="{Y(0) - y:.1f}" rx="3" class="{cls}" '
+                       f'style="opacity:{shade(k):.2f}"/>')
+            out.append(f'<text x="{x + bw * 0.42:.1f}" y="{y - 8:.1f}" text-anchor="middle" class="dg-val{" dg-hl" if k == hl else ""}">'
+                       f'{e(c.n(fmt(v)))}{e(unit)}</text>')
+        out.append(f'<text x="{X0 + gi * gw + gw / 2:.1f}" y="{H - pad_b + 32}" text-anchor="middle" class="dg-label">{e(name)}</text>')
+    out.append("</svg>")
+    leg = "".join(f'<li class="{"dg-hl" if k == hl else ""}"><i style="opacity:{shade(k):.2f}"></i><b>{e(s["name"])}</b></li>'
+                  for k, s in enumerate(series))
+    return "".join(out) + f'<ul class="dg-gleg">{leg}</ul></div>'
+
+
 KINDS = {"cycle": cycle, "matrix": matrix, "hierarchy": hierarchy, "timeline": timeline,
          "pyramid": pyramid, "venn": venn, "bars": bars, "line": line, "process": process,
-         "scatter": scatter, "pie": pie}
+         "scatter": scatter, "pie": pie, "gantt": gantt, "grouped_bars": grouped_bars}
 
 
 def render(spec, lang="en", w=1456, h=560):
