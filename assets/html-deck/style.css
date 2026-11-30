@@ -83,7 +83,8 @@ h3 { font-size: 32px; line-height: 1.4; font-weight: 500; }
 .cite { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-size: 18px; color: var(--ink-3); unicode-bidi: plaintext; flex: none; }
 .cite::before { content: ""; width: 24px; height: 2px; border-radius: 1px; background: var(--accent); flex: none; }
 /* the body fills the space between the title and the source line, and centres its content in it */
-.body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding-block: 24px; }
+/* safe: content taller than the body overflows downward (and QA reports it), never up over the title */
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: safe center; padding-block: 24px; }
 .body > * { margin-top: 0 !important; }
 .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }   /* a Latin term inside RTL text */
 .top { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }
@@ -471,6 +472,8 @@ aside.notes { display: none; }
 /* ---------- visuals: the agent's SVG illustrations and found photos (slides.json "visual") ---------- */
 .with-visual { display: grid; grid-template-columns: 1fr 560px; gap: 64px; align-items: center; min-height: 0; }
 .with-visual .points { max-width: none; }
+.with-visual .points { margin-top: 0; }                    /* nested: the .body > * reset does not reach it */
+.body.few .with-visual .points li { font-size: 38px; }    /* the narrower column beside a visual */
 .visual { margin: 0; height: 100%; max-height: 600px; display: grid; place-items: center; min-height: 0; }
 .visual.illus svg { width: 100%; height: 100%; max-height: 560px; }
 .visual.photo { position: relative; border-radius: var(--radius-card); overflow: hidden; align-self: stretch; }

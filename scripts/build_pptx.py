@@ -315,9 +315,18 @@ class Deck:
             pic.crop_top = pic.crop_bottom = c
         alt(pic, v.get("alt") or "photo")
         if v.get("credit"):
-            self.box(slide, x + w - 12 - min(w - 24, 9 * len(v["credit"]) + 20), y + h - 44, min(w - 24, 9 * len(v["credit"]) + 20), 32, "#333333", radius=6)
-            self.text(slide, x + w - 12 - min(w - 24, 9 * len(v["credit"]) + 20) + 10, y + h - 40, min(w - 44, 9 * len(v["credit"])), 26,
-                      v["credit"], size=10, color="#FFFFFF", fit=False)
+            # a long credit wraps: measure it and grow the dark pill upward (from 8pt down when 10pt needs 3+ lines)
+            cr = v["credit"]
+            pw = min(w - 24, 9 * len(cr) + 20)
+            tw = min(w - 44, 9 * len(cr))
+            size = 10
+            while size > 8 and len(self.fit.lines(self.loc(cr), size * TYPE_SCALE, self.pt(tw))) > 2:
+                size -= 1
+            th = self.need(cr, size, tw, line=1.15)
+            ph = max(32, round(th + 10))
+            self.box(slide, x + w - 12 - pw, y + h - 12 - ph, pw, ph, "#333333", radius=6)
+            self.text(slide, x + w - 12 - pw + 10, y + h - 12 - ph + (ph - th) / 2, tw, th, cr,
+                      size=size, color="#FFFFFF", line=1.15, fit=False)
         return True
 
     def logo_pic(self, slide, x, y, height, center_w=None):

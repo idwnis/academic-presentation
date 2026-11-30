@@ -236,7 +236,12 @@ def citations_in(text):
             y = re.search(rf"\b({YEAR})[a-z]?\b", part)
             n = re.match(rf"\s*(?:e\.g\.,?\s*|see\s+|cf\.\s*|ر\.ک\.?\s*)?({LATIN_NAME}|{FA_NAME})", part)
             if y and n and n.group(1) not in NOT_NAMES and n.group(1).strip("‌") and not n.group(1).isupper():
-                out.append(((n.group(1),), y.group(1)))
+                # every author before the year, so a warning names «Wixom & Todd (2019)», not just «Wixom»
+                chunk = re.sub(r"\s*(?:et al\.?|و همکاران|همکاران)\s*", " ", part[n.start(1):y.start()])
+                more = [a for a in (x.strip(" ,،") for x in re.split(r"\s*(?:&|\band\b|,|،|(?<=\s)و(?=\s))\s*", chunk))
+                        if re.fullmatch(rf"(?:{LATIN_NAME}|{FA_NAME})", a) and a not in NOT_NAMES]
+                names = (n.group(1),) + tuple(a for a in more if a != n.group(1))
+                out.append((names, y.group(1)))
     for m in NARRATIVE.finditer(t):
         # «… تأکید کرد و کریمی و ناصری (۱۳۹۸)»: the chain may start at a verb; every name in it is a candidate
         names = [n for n in re.split(r"\s+(?:et al\.?|and|&|و همکاران|همکاران|و)(?=\s|$)\s*|\s+", m.group(1) + m.group(2))
@@ -328,7 +333,7 @@ def check_deck(index):
             layouts.append(s["layout"])
         run = 1
         for i in range(1, len(layouts)):
-            run = run + 1 if layouts[i] == layouts[i - 1] else 1
+            run = run + 1 if layouts[i] == layouts[i - 1] and layouts[i] not in ("refs", "gloss") else 1   # a long reference list runs on
             if run == 3:
                 rep.add("warn", f"slides {i - 1}–{i + 1}", f"three '{layouts[i]}' slides in a row")
     # text hygiene straight from the HTML
@@ -378,7 +383,7 @@ def check_glyphs(html_path, text, rep):
         rep.add("warn", "fonts", "fonts.css names no readable font files: glyph coverage not checked")
         return
     covered = set().union(*cmaps)
-    ignore = set(range(0x00, 0x21)) | {0xA0, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2066, 0x2067, 0x2068, 0x2069,
+    ignore = set(range(0x00, 0x21)) | {0xA0, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0x2066, 0x2067, 0x2068, 0x2069,
                                        0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0xFEFF, 0xFE0F}
     missing = {}
     for i, sec in enumerate(re.findall(r"<section.*?</section>", text, re.S), 1):

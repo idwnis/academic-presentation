@@ -751,8 +751,70 @@ def _():
     sp["slides"][0]["items"].append("و (Brown & Lee, 2021) و Garcia et al. (2018) و [7]")
     (W / "cit.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
     out = sh(S / "check.py", "spec", "cit.json")
-    assert "«Brown & Lee (2021)»" in out or "«Brown (2021)»" in out, out
+    assert "«Brown & Lee (2021)»" in out, out
     assert "Garcia (2018)" in out and "[7] is cited" in out, out
+
+
+@test("bidi: Latin parentheticals in RTL keep both parentheses outside the <bdi>")
+def _():
+    import build_html as BH
+    import build_doc_html as BD
+    deck = BH.HtmlDeck({"lang": "fa", "slides": []}, W, W, "carousel")
+    doc = BD.Doc.__new__(BD.Doc)
+    doc.spec, doc.lang, doc.primary, doc.rtl = {"lang": "fa"}, "fa", "fa", True
+    import diagrams as D
+    doc.ctx = D.Ctx("fa")
+    for t in (deck.t, doc.t):
+        out = t("هشدار زودهنگام (EWS) و مدلسازی (Risk Modeling)")
+        assert "(<bdi>EWS</bdi>)" in out and "(<bdi>Risk Modeling</bdi>)" in out and "EWS)</bdi>" not in out, out
+        out = t("به گفتهٔ Chen et al. (2023) و Smith (2020a) داده")
+        assert out.count("(") == out.count(")") and not any(b.count("(") != b.count(")") for b in
+                                                            __import__("re").findall(r"<bdi>(.*?)</bdi>", out)), out
+        out = t("نوع a) و b)")
+        assert "a)</bdi>" not in out, out
+    out = deck.t("فصلنامه، ۱۴(۴)، ۵۵–۷۲.")
+    assert "۵۵⁠–⁠۷۲⁠." in out, out
+
+
+@test("html deck: long references continue on another slide; QA catches a body over the title", has_browser)
+def _():
+    sp = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    refs = [f"نویسنده{i}، علیرضا و همکار، دنیس ({1395 + i}). نقش سیستم‌های اطلاعات مدیریت در پیش‌بینی بحران نقدینگی "
+            f"در شرکت‌های پذیرفته‌شده در بورس. فصلنامه مدیریت مالی و ریسک، {i + 10}(۴)، ۵۵–۷۲." for i in range(6)]
+    refs += [f"Author{i}, A., & Other, B. ({2015 + i}). Information systems for early warning in financial crises: "
+             f"a review. *Journal of Risk Management*, {i + 3}(2), 101–125." for i in range(5)]
+    sp["slides"][-1]["items"] = refs
+    sp["slides"][-1]["title"] = "منابع منتخب پژوهش"
+    (W / "refs.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "build_html.py", "refs.json", "deck-refs")
+    assert "continuation slide" in out, out
+    html = (W / "deck-refs" / "index.html").read_text(encoding="utf-8")
+    assert "منابع منتخب پژوهش (ادامه)" in html
+    out = sh(S / "check.py", "deck", "deck-refs/index.html")
+    assert "0 error(s)" in out or "no issues" in out, out
+    sp["slides"][-1]["paginate"] = False                # the old behaviour: all 11 on one slide
+    (W / "refs1.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_html.py", "refs1.json", "deck-refs1")
+    out = sh(S / "check.py", "deck", "deck-refs1/index.html", ok=(1,))
+    assert "header-overlap" in out or "body-overflow" in out, out
+
+
+@test("pptx: a two-line photo credit grows its pill and checks clean", has_browser)
+def _():
+    from PIL import Image
+    Image.new("RGB", (1200, 800), (90, 110, 130)).save(W / "photo.jpg")
+    sp = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    sp["slides"][2]["visual"] = {"image": "photo.jpg", "alt": "x",
+                                 "credit": "Photo: The National Archives (UK), CC BY 3.0, via Wikimedia Commons"}
+    (W / "credit.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_pptx.py", "credit.json", "credit.pptx")
+    out = sh(S / "check.py", "pptx", "credit.pptx")
+    assert "0 error(s)" in out and "spills" not in out, out
+    from pptx import Presentation
+    shapes = list(Presentation(W / "credit.pptx").slides[2].shapes)
+    k = next(i for i, x in enumerate(shapes) if x.has_text_frame and x.text_frame.text.startswith("Photo:"))
+    pill, txt = shapes[k - 1], shapes[k]
+    assert pill.top <= txt.top and pill.top + pill.height >= txt.top + txt.height, (pill.top, pill.height, txt.top, txt.height)
 
 
 @test("pptx: bold title runs and long references build and check clean", has_browser)

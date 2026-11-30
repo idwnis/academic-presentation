@@ -132,6 +132,23 @@
             if (ratio < 4.5 && parseFloat(cs.opacity) > .5) issues.push({ type: "contrast", sev: "error", ratio: Math.round(ratio * 100) / 100, text: el.textContent.trim().slice(0, 40) });
           }
         });
+        // the body's text must stay between the title and the source line: an over-full body used to spill up onto
+        // the h2 (centred overflow) or down onto the source line, both inside the slide, so the check above missed it
+        var body = s.querySelector(".body");
+        if (body) {
+          var hb = -1e9, cite = s.querySelector(":scope > .cite"), ct = cite ? cite.getBoundingClientRect().top : sr.bottom;
+          Array.prototype.forEach.call(s.children, function (h) { if (h !== body && h.matches(".kicker, h2, .sub, .top")) hb = Math.max(hb, h.getBoundingClientRect().bottom); });
+          var up = null, down = null;
+          body.querySelectorAll("*").forEach(function (t) {
+            if (!Array.prototype.some.call(t.childNodes, function (n) { return n.nodeType === 3 && n.textContent.trim(); })) return;
+            var r = t.getBoundingClientRect();
+            if (!r.height) return;
+            if (!up && r.top < hb - 2) up = t;
+            if (!down && r.bottom > ct + 2) down = t;
+          });
+          if (up) issues.push({ type: "header-overlap", sev: "error", text: up.textContent.trim().slice(0, 40) });
+          if (down) issues.push({ type: cite ? "cite-overlap" : "body-overflow", sev: "error", text: down.textContent.trim().slice(0, 40) });
+        }
         s.querySelectorAll("img").forEach(function (im) { if (!im.hasAttribute("alt")) issues.push({ type: "img-alt", sev: "warn", src: im.getAttribute("src") }); });
         var clone = s.cloneNode(true);
         // the words the audience reads: not the kicker, source line or photo credit (check.py spec counts the same)

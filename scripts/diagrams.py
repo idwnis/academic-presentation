@@ -39,6 +39,50 @@ def e(s):
     return html.escape(str(s if s is not None else ""))
 
 
+LATIN_RUN = re.compile(r"[A-Za-z][A-Za-z0-9 .,&;:'()/-]*[A-Za-z0-9.)]|[A-Za-z]")
+DIGIT = r"[0-9٠-٩۰-۹]"
+RANGE = re.compile(rf"({DIGIT}+)\s*([–—-])\s*({DIGIT}+)(\.?)")
+
+
+def _balanced(run):
+    """the longest start of a Latin run whose parentheses are balanced, so a «(» or «)» never sits alone inside
+    the isolated LTR run while its partner stays in the RTL text (that draws them facing the same way: «((EWS»)"""
+    depth, opens = 0, []
+    for i, c in enumerate(run):
+        if c == "(":
+            opens.append(i)
+        elif c == ")":
+            if not opens:
+                return run[:i].rstrip()
+            opens.pop()
+    return run[:opens[0]].rstrip() if opens else run
+
+
+def bidi_runs(s):
+    """[(text, is_latin)]: the Latin runs of RTL text, to wrap in <bdi>, with unbalanced parentheses left outside"""
+    out, pos = [], 0
+    while True:
+        m = LATIN_RUN.search(s, pos)
+        if not m:
+            break
+        run = _balanced(m.group())
+        if not run:                       # e.g. «a(»: the letter alone
+            run = m.group()[0]
+        if m.start() > pos:
+            out.append((s[pos:m.start()], False))
+        out.append((run, True))
+        pos = m.start() + len(run)
+    if pos < len(s):
+        out.append((s[pos:], False))
+    return out
+
+
+def keep_ranges(s):
+    """word joiners inside page ranges («۵۵–۷۲.»), so a line never breaks at the dash or before the period"""
+    return RANGE.sub(lambda m: m.group(1) + "⁠" + m.group(2) + "⁠" + m.group(3)
+                     + ("⁠" + m.group(4) if m.group(4) else ""), s)
+
+
 class Ctx:
     def __init__(self, lang="en", w=1456, h=560):
         self.lang = lang.split("-")[0]

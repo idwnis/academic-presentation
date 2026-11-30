@@ -75,10 +75,10 @@ class HtmlDeck:
         if ARABIC.search(s):
             s = self.ctx.n(s) if self.primary in D.NATIVE else s
         if self.rtl and RTL_SCRIPT.search(s):   # isolate Latin runs inside RTL text (before escaping, so entities stay whole)
-            parts = re.split(r"([A-Za-z][A-Za-z0-9 .,&;:'()/-]*[A-Za-z0-9.)]|[A-Za-z])", s)
-            s = "".join(f"<bdi>{html.escape(p)}</bdi>" if i % 2 else html.escape(p) for i, p in enumerate(parts))
+            s = "".join(f"<bdi>{html.escape(p)}</bdi>" if latin else html.escape(p) for p, latin in D.bidi_runs(s))
         else:
             s = html.escape(s)
+        s = D.keep_ranges(s)            # «۵۵–۷۲.» never breaks at the dash or before the period
         used = [False]
 
         def bold(m):
@@ -358,13 +358,90 @@ class HtmlDeck:
         lis = "".join(f'<li dir="auto">{self.t(r)}</li>' for r in s["items"])
         return self.page(s, f'<ol class="refs a" style="--i:2">{lis}</ol>')
 
+    # ---------- pagination ----------
+    CONT = {"fa": "(ادامه)", "ur": "(جاری)", "ps": "(ادامه)", "ar": "(تابع)", "he": "(המשך)"}
+
+    def fit(self):
+        """the text measurer for the deck's body font pair (the same one build_pptx uses)"""
+        if not hasattr(self, "_fit"):
+            from textfit import Fit
+            cat = json.loads((DECK.parent.parent / "references" / "fonts.json").read_text(encoding="utf-8"))
+            pair = next((p for p in cat["pairs"] if p["id"] == int(F.resolve_pair(self.spec))), cat["pairs"][0])
+            f = self.spec.get("fonts", {})
+            self._fit = Fit((f.get("latin", pair["en"]), f.get("arabic", pair.get("fa_body", pair["fa"]))))
+        return self._fit
+
+    def lines_px(self, text, size, width, lh):
+        return len(self.fit().lines(self.ctx.n(text) if self.primary in D.NATIVE else text, size, width)) * size * lh
+
+    def body_room(self, s):
+        """px left for the body (its 24px padding taken off) under the header and above the source line"""
+        lh = 1.8 if self.rtl and self.primary != "he" else 1.6
+        room = 900 - 64 - 72 - 48
+        if s.get("kicker"):
+            room -= 20 * 1.5
+        if s.get("title"):
+            room -= self.lines_px(re.sub(r"\*\*", "", str(s["title"])), 60, 1380, 1.4 if self.rtl else 1.2) + 8
+        if s.get("subtitle"):
+            room -= self.lines_px(s["subtitle"], 28, 1120, lh) + 12
+        if s.get("cite"):
+            room -= 18 * lh + 16
+        return room * 0.96                 # measured a little high on purpose: a spare line beats a spill
+
+    def continued(self, s, k, items):
+        c = {**s, "items": items}
+        if k > 1:
+            c["title"] = f"{s.get('title', '')} {self.CONT.get(self.primary, '(cont.)')}".strip()
+            c["notes"] = self.CONT.get(self.primary, "(cont.)")
+            c.pop("reveal", None)
+        return c
+
+    def paginate(self, slides):
+        """long references and glossaries continue on further slides with the title marked (cont.), the way
+        build_pptx does: a slide has no scrolling, and an over-full body would run into the title"""
+        out = []
+        for s in slides:
+            lay = s.get("layout")
+            if s.get("paginate") is False or lay not in ("references", "glossary") or not s.get("items"):
+                out.append(s)
+                continue
+            room = self.body_room(s)
+            if lay == "references":
+                def h(c):
+                    return sum(self.lines_px(str(r), 22, 1456 - 32, 1.55) for r in c) + 16 * (len(c) - 1)
+            else:
+                lh = 1.8 if self.rtl and self.primary != "he" else 1.6
+
+                def h(c):
+                    half = c[:(len(c) + 1) // 2], c[(len(c) + 1) // 2:]
+                    col = lambda cc: sum(max(self.lines_px(str(a), 28, 340, lh), self.lines_px(str(b), 22, 300, lh)) + 41 for a, b in cc)
+                    return 32 + max(col(half[0]), col(half[1]) if half[1] else 0)
+            parts, cur = [], []
+            for it in s["items"]:
+                if cur and h(cur + [it]) > room:
+                    parts.append(cur)
+                    cur = []
+                cur.append(it)
+            parts.append(cur)
+            if len(parts) > 1:              # same number of slides, items shared evenly (not 9 + a lonely 1)
+                items, n = s["items"], len(parts)
+                size = -(-len(items) // n)
+                even = [items[i:i + size] for i in range(0, len(items), size)]
+                if len(even) == n and all(h(c) <= room for c in even):
+                    parts = even
+            out += [self.continued(s, k, p) for k, p in enumerate(parts, 1)]
+        return out
+
     # ---------- page ----------
     def build(self):
         self.setup()
         sections = []
         if not self.spec.get("slides"):
             raise SystemExit("the spec has no slides")
-        for s in self.spec["slides"]:
+        slides = self.paginate(self.spec["slides"])
+        if len(slides) > len(self.spec["slides"]):
+            print(f"· {len(slides) - len(self.spec['slides'])} continuation slide(s) added for long references or glossaries")
+        for s in slides:
             fn = getattr(self, s["layout"], None)
             if not fn:
                 raise SystemExit(f"unknown layout {s['layout']}")

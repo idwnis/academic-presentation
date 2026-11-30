@@ -57,10 +57,10 @@ class Doc:
         if ARABIC.search(s) and self.primary in D.NATIVE and self.spec.get("digits", "native") == "native":
             s = self.ctx.n(s)
         if self.rtl and RTL_SCRIPT.search(s):
-            parts = re.split(r"([A-Za-z][A-Za-z0-9 .,&;:'()/-]*[A-Za-z0-9.)]|[A-Za-z])", s)
-            s = "".join(f"<bdi>{html.escape(p)}</bdi>" if i % 2 else html.escape(p) for i, p in enumerate(parts))
+            s = "".join(f"<bdi>{html.escape(p)}</bdi>" if latin else html.escape(p) for p, latin in D.bidi_runs(s))
         else:
             s = html.escape(s)
+        s = D.keep_ranges(s)            # «۵۵–۷۲.» never breaks at the dash or before the period
         s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
         return re.sub(r"(?<![*\w])\*([^*\s][^*]*?)\*(?![*\w])", r"<i>\1</i>", s)
 
