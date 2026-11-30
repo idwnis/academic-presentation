@@ -108,7 +108,9 @@ class Builder:
                 raise SystemExit(f"theme file not found: {base_dir / t}. Make it with styles.py theme --style N "
                                  f"--out-json {t}, or remove \"theme\" from the spec")
             t = json.loads((base_dir / t).read_text(encoding="utf-8"))
-        self.t = {**DEFAULT_THEME, **(t or {})}
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import styles as S
+        self.t = {**DEFAULT_THEME, **(S.print_theme(t) or {})}      # dark styles print on light paper
         self.font, self.hfont = resolve_fonts(spec)
         self.digits = NATIVE_DIGITS.get(self.primary) if spec.get("digits", "native") == "native" else None
         self.tpl = spec.get("template")

@@ -694,6 +694,24 @@ def _():
     assert light["onPanel"] == "#FFFFFF", light["onPanel"]
 
 
+@test("documents print a dark style on light paper (HTML PDF and Word)", has_browser)
+def _():
+    import styles as ST
+    sh(S / "styles.py", "theme", "--style", "24", "--out-json", "theme-dark.json")
+    dark = json.loads((W / "theme-dark.json").read_text(encoding="utf-8"))
+    p = ST.print_theme(dark)
+    assert p["paper"] == "#FFFFFF" and not p["dark"] and ST.contrast(p["ink"], p["paper"]) >= 7, p
+    assert ST.print_theme({"dark": False, "paper": "#FFF"}) == {"dark": False, "paper": "#FFF"}
+    doc = json.loads((W / "doc-fa.json").read_text(encoding="utf-8"))
+    doc["theme"] = "theme-dark.json"
+    (W / "doc-dark.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_doc_html.py", "doc-dark.json", "doc-dark")
+    assert "--paper: #FFFFFF" in (W / "doc-dark" / "index.html").read_text(encoding="utf-8")
+    sh(S / "build_docx.py", "doc-dark.json", "doc-dark.docx")
+    xml = zipfile.ZipFile(W / "doc-dark.docx").read("word/document.xml").decode("utf-8")
+    assert dark["ink"].lstrip("#").upper() not in xml.upper(), "Word document uses the dark style's light ink"
+
+
 @test("check.py source: image paths and photo credits are not numbers")
 def _():
     (W / "src-num.txt").write_text("=== page 3 ===\nBanks lost 42% of liquidity in the 2008 crisis.\n", encoding="utf-8")

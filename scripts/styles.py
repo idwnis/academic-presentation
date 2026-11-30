@@ -244,6 +244,19 @@ def build_theme(bg, ink, accent, surface=None, accent2=None, name="custom", radi
     }
 
 
+def print_theme(t):
+    """the theme a printed document uses. A dark style is made for the projector: on paper it wastes toner, and
+    Word or Chrome would set its light text on white page margins. Documents take the style's paper version
+    instead: white paper, the style's dark ground as ink, the same accent (darkened for text where it must be),
+    the same radius and fonts. Light styles are returned unchanged."""
+    if not t or not t.get("dark"):
+        return t
+    p = build_theme("#FFFFFF", t.get("paper", "#0A192F"), t.get("accent") or t.get("accentInk") or "#2A9D8F",
+                    None, t.get("accent2"), f"{t.get('name', 'custom')} · print", t.get("radius"))
+    p["print_of"] = t.get("name")
+    return p
+
+
 def theme_css(t):
     """theme.json dict → theme.css text (shared by styles.py, build_html.py, preview_styles.py)."""
     r = t.get("radius", 20)

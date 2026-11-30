@@ -48,7 +48,7 @@ class Doc:
                 raise SystemExit(f"theme file not found: {base / th}. Make it with styles.py theme --style N "
                                  f"--out-json {th}, or remove \"theme\" from the spec")
             th = json.loads((base / th).read_text(encoding="utf-8"))
-        self.theme = {**DEFAULT_THEME, **(th or {})}
+        self.theme = {**DEFAULT_THEME, **(S.print_theme(th) or {})}      # dark styles print on light paper
         self.headings = []          # (level, id, text) for the contents page and the page-number pass
 
     # ---------- text ----------
