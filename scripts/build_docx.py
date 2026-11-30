@@ -566,6 +566,26 @@ class Builder:
         if b.get("cite"):
             self.para(b["cite"], size=9.5, color=self.t["ink3"], after=10)
 
+    def visual(self, v, caption=None):
+        """an SVG illustration (rendered with the theme colours) or a found photo with its credit line"""
+        if isinstance(v, str):
+            v = {"svg": v} if v.lower().endswith(".svg") else {"image": v}
+        if v.get("svg"):
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import illustration as I
+            png = I.png(self.base / v["svg"], self.base / ".illustrations" / (Path(v["svg"]).stem + ".png"), self.t, 900)
+            width = v.get("width_cm", 9)
+        else:
+            png, width = self.base / v["image"], v.get("width_cm", 14)
+        p = self.doc.add_paragraph(); self.set_bidi(p)
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        r = p.add_run(); r.add_picture(str(png), width=Cm(width))
+        self.alt(r, v.get("alt") or caption or "illustration")
+        if v.get("credit"):
+            self.para(v["credit"], size=8, color=self.t["ink3"], align="center", after=2)
+        if caption or v.get("caption"):
+            self.para(caption or v["caption"], size=9.5, color=self.t["ink3"], align="center", after=10)
+
     def code(self, b):
         """{"type": "code", "code": "…", "caption": "…"}: monospace, left to right even in RTL documents"""
         mono = (self.spec.get("mono_font", "Consolas"),) * 2
@@ -694,6 +714,8 @@ class Builder:
                 self.references(b["items"])
             elif t == "diagram":
                 self.diagram(b)
+            elif t == "visual":
+                self.visual(b.get("visual") or b, b.get("caption"))
             elif t == "equation":
                 self.equation(b)
             elif t == "code":

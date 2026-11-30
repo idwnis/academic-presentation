@@ -141,11 +141,38 @@ class HtmlDeck:
         mins = f' data-min="{s["min"]}"' if s.get("min") else ""          # planned minutes, for the presenter pace
         if s.get("reveal"):          # list items (and compare cards) appear one per "next"
             c += " reveal"
-            body = re.sub(r'<li class="a"', '<li class="a step"', body)
-            body = re.sub(r'<div class="card( dark)? a"', lambda m: f'<div class="card{m.group(1) or ""} a step"', body)
+            body = re.sub(r'<li class="a"', '<li class="a rv"', body)
+            body = re.sub(r'<div class="card( dark)? a"', lambda m: f'<div class="card{m.group(1) or ""} a rv"', body)
         who = self.presenter_of(s)
         who = f' data-presenter="{html.escape(who)}"' if who else ""
         return f'<section class="{c}" data-title="{html.escape(nav)}"{mins}{who}>{body}{self.notes(s)}</section>'
+
+    def page(self, s, inner, cls=""):
+        """header, then the content in a body that fills the slide and centres vertically, then the source line.
+        With "visual" the body splits: content on the start side, the illustration or photo toward the end."""
+        vis = self.visual(s.get("visual"))
+        if vis:
+            inner = f'<div class="with-visual"><div class="wv-content">{inner}</div>{vis}</div>'
+        few = ""
+        if s.get("layout") == "points" and len(s.get("items", [])) <= 3:
+            few = " few"
+        return self.section(s, self.head(s) + f'<div class="body{few}">{inner}</div>' + self.cite(s), cls)
+
+    def visual(self, v, cls="visual a"):
+        """an SVG illustration (inlined so it takes the theme colours) or a photo with its credit"""
+        if not v:
+            return ""
+        if isinstance(v, str):
+            v = {"svg": v} if v.lower().endswith(".svg") else {"image": v}
+        alt = html.escape(v.get("alt", ""))
+        if v.get("svg"):
+            import illustration as I
+            svg = I.inline(self.base / v["svg"], alt)
+            return f'<figure class="{cls} illus" style="--i:2">{svg}</figure>'
+        src = self.asset(v["image"])
+        credit = f'<figcaption class="credit">{self.t(v["credit"])}</figcaption>' if v.get("credit") else ""
+        fit = " contain" if v.get("fit") == "contain" else ""
+        return f'<figure class="{cls} photo{fit}" style="--i:2"><img src="{src}" alt="{alt}">{credit}</figure>'
 
     def presenter_of(self, s):
         """group talks: "presenter" on a slide carries forward until the next slide names someone else"""
@@ -161,8 +188,12 @@ class HtmlDeck:
             img = f'<img src="{self.logo}" alt="">' if self.logo else ""
             inst = (f'<div class="inst a" style="--i:4">{img}<div><strong>{self.t(s["institute"])}</strong>'
                     f'<span>{self.t(s.get("faculty", ""))}</span></div></div>')
-        art = s.get("art")
-        if art and isinstance(art, dict):
+        art = s.get("art") or s.get("visual")
+        if art and isinstance(art, (dict, str)) and (isinstance(art, str) or art.get("svg") or art.get("image")):
+            v = self.visual(art, cls="cover-visual")          # an illustration or a photo fills the cover panel
+            art_html = v
+            art_cls = "cover-art " + ("illus-panel" if "illus" in v else "photo-panel")
+        elif art and isinstance(art, dict):
             art_html = D.render(art, self.lang, 560, 760)
             art_cls = "cover-art plain"
         elif self.logo:
@@ -183,13 +214,16 @@ class HtmlDeck:
         items = "".join(f"<li><b>{self.t(a[0] if isinstance(a, list) else a)}</b>"
                         f"<span>{self.t(a[1] if isinstance(a, list) and len(a) > 1 else '')}</span></li>"
                         for a in s["items"])
-        return self.section(s, self.head(s) + f'<ol class="toc a" style="--i:2">{items}</ol>')
+        return self.page(s, f'<ol class="toc a" style="--i:2">{items}</ol>')
 
     def divider(self, s):
         n = str(int(s.get("number", 1))) if self.primary in D.NATIVE else f"{int(s.get('number', 1)):02d}"
         body = (f'<span class="big num a" style="--i:0">{self.num(n)}</span>'
                 f'<h2 class="a" style="--i:1">{self.t(s.get("title", ""))}</h2>'
                 f'<p class="sub a" style="--i:2">{self.t(s.get("subtitle", ""))}</p>')
+        vis = self.visual(s.get("visual"), cls="divider-visual a")
+        if vis:
+            body = f'<div class="divider-split"><div>{body}</div>{vis}</div>'
         return self.section(s, body, "divider")
 
     def points(self, s):
@@ -198,12 +232,12 @@ class HtmlDeck:
             t, d = (it.get("text"), it.get("detail")) if isinstance(it, dict) else (it, None)
             small = f"<small>{self.t(d)}</small>" if d else ""
             lis += f'<li class="a" style="--i:{min(i + 2, 6)}">{self.t(t)}{small}</li>'
-        return self.section(s, self.head(s) + f'<ul class="points">{lis}</ul>' + self.cite(s))
+        return self.page(s, f'<ul class="points">{lis}</ul>')
 
     def steps(self, s):
         lis = "".join(f'<li class="a" style="--i:{min(i + 2, 6)}"><h3>{self.t(it.get("title"))}</h3><p>{self.t(it.get("text"))}</p></li>'
                       for i, it in enumerate(s["items"]))
-        return self.section(s, self.head(s) + f'<ol class="steps">{lis}</ol>' + self.cite(s))
+        return self.page(s, f'<ol class="steps">{lis}</ol>')
 
     def compare(self, s):
         cards = ""
@@ -211,7 +245,7 @@ class HtmlDeck:
             d = s[side]
             lis = "".join(f"<li>{self.t(x)}</li>" for x in d.get("items", []))
             cards += f'<div class="card{" dark" if k else ""} a" style="--i:{k + 2}"><h3>{self.t(d.get("title"))}</h3><ul>{lis}</ul></div>'
-        return self.section(s, self.head(s) + f'<div class="versus">{cards}</div>' + self.cite(s))
+        return self.page(s, f'<div class="versus">{cards}</div>')
 
     def stats(self, s):
         n = len(s["items"])
@@ -221,12 +255,12 @@ class HtmlDeck:
             count = f' data-count="{v}"' if v.isdigit() else ""
             cards += (f'<div class="stat a" style="--i:{min(i + 2, 6)}"><span class="n{" key" if it.get("key") else ""}"{count}>'
                       f'{self.num(v)}</span><p>{self.t(it.get("label"))}</p></div>')
-        return self.section(s, self.head(s) + f'<div class="grid cols-{min(n, 4)}">{cards}</div>' + self.cite(s))
+        return self.page(s, f'<div class="grid cols-{min(n, 4)}">{cards}</div>')
 
     def table(self, s):
         th = "".join(f"<th>{self.t(h)}</th>" for h in s.get("header", []))
         rows = "".join("<tr>" + "".join(f"<td>{self.t(c)}</td>" for c in r) + "</tr>" for r in s["rows"])
-        return self.section(s, self.head(s) + f'<table class="tbl a" style="--i:2"><thead><tr>{th}</tr></thead><tbody>{rows}</tbody></table>' + self.cite(s))
+        return self.page(s, f'<table class="tbl a" style="--i:2"><thead><tr>{th}</tr></thead><tbody>{rows}</tbody></table>')
 
     def quote(self, s):
         q = ("«{}»" if self.primary == "fa" else "“{}”").format(s["text"])
@@ -237,12 +271,12 @@ class HtmlDeck:
     def image(self, s):
         src = self.asset(s["path"])
         cap = f"<figcaption>{self.t(s['caption'])}</figcaption>" if s.get("caption") else ""
-        return self.section(s, self.head(s) + f'<figure class="figure a" style="--i:2"><img src="{src}" alt="{html.escape(s.get("alt", s.get("caption", "")))}">{cap}</figure>')
+        return self.page(s, f'<figure class="figure a" style="--i:2"><img src="{src}" alt="{html.escape(s.get("alt", s.get("caption", "")))}">{cap}</figure>')
 
     def diagram(self, s):
         side = s.get("side")
         w = 900 if side else 1456
-        h = 600 if not s.get("subtitle") else 540
+        h = 560 if not s.get("subtitle") else 500
         dg = D.render(s["diagram"], self.lang, w, h)
         from build_docx import diagram_alt
         label = html.escape(s.get("alt") or diagram_alt(s["diagram"]))
@@ -252,7 +286,7 @@ class HtmlDeck:
             body = f'<div class="diagram-split"><ul class="points">{lis}</ul><div class="diagram a" style="--i:2" role="img" aria-label="{label}">{dg}</div></div>'
         else:
             body = f'<div class="diagram a" style="--i:2" role="img" aria-label="{label}">{dg}</div>'
-        return self.section(s, self.head(s) + body + self.cite(s))
+        return self.page(s, body)
 
     def equation(self, s):
         """{"layout": "equation", "title", "tex": "…" or [lines], "where": [["N", "population size"]], "cite"}"""
@@ -269,13 +303,13 @@ class HtmlDeck:
             rows = "".join(f'<dt dir="ltr">{M.svg(sym, ink, 36)}</dt><dd>{self.t(m)}</dd>' for sym, m in s["where"])
             where = f'<dl class="where a" style="--i:3">{rows}</dl>'
         body = f'<div class="equation a" style="--i:2" dir="ltr">{eqs}</div>{where}'
-        return self.section(s, self.head(s) + body + self.cite(s))
+        return self.page(s, body)
 
     def code(self, s):
         """{"layout": "code", "title", "code": "…", "caption"}: monospace, always left to right"""
         cap = f'<p class="code-cap a" style="--i:3">{self.t(s["caption"])}</p>' if s.get("caption") else ""
         body = f'<pre class="code a" style="--i:2" dir="ltr"><code>{html.escape(str(s["code"]).rstrip())}</code></pre>{cap}'
-        return self.section(s, self.head(s) + body + self.cite(s))
+        return self.page(s, body)
 
     def keys(self, s):
         lis = "".join(f'<li class="a" style="--i:{min(i + 2, 6)}"><span>{self.t(x)}</span></li>' for i, x in enumerate(s["items"]))
@@ -287,15 +321,15 @@ class HtmlDeck:
 
     def questions(self, s):
         lis = "".join(f'<li class="a" style="--i:{min(i + 2, 6)}">{self.t(q)}</li>' for i, q in enumerate(s["items"]))
-        return self.section(s, self.head(s) + f'<ol class="qs">{lis}</ol>')
+        return self.page(s, f'<ol class="qs">{lis}</ol>')
 
     def glossary(self, s):
         rows = "".join(f"<div><b>{self.t(a)}</b><span>{html.escape(str(b))}</span></div>" for a, b in s["items"])
-        return self.section(s, self.head(s) + f'<div class="gloss a" style="--i:2">{rows}</div>')
+        return self.page(s, f'<div class="gloss a" style="--i:2">{rows}</div>')
 
     def references(self, s):
-        lis = "".join(f"<li>{self.t(r)}</li>" for r in s["items"])
-        return self.section(s, self.head(s) + f'<ol class="refs a" style="--i:2">{lis}</ol>')
+        lis = "".join(f'<li dir="auto">{self.t(r)}</li>' for r in s["items"])
+        return self.page(s, f'<ol class="refs a" style="--i:2">{lis}</ol>')
 
     # ---------- page ----------
     def build(self):

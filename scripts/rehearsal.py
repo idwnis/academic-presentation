@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rehearsal pack: a timed speaker script + Q&A preparation + pre-talk checklist, as Word and PDF.
 
-  python3 rehearsal.py slides.json rehearsal.docx [--duration 15]
+  python3 rehearsal.py slides.json rehearsal.docx [--duration 15] [--pdf rehearsal.pdf]
 
 Reads the same slides.json as the decks:
   "duration_min": 15                      total talk length (or --duration)
@@ -76,6 +76,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("spec"); ap.add_argument("out")
     ap.add_argument("--duration", type=float)
+    ap.add_argument("--pdf", help="also print a PDF with Chrome (build_doc_html.py), no Office needed")
     a = ap.parse_args()
     sp = Path(a.spec).resolve()
     spec = json.loads(sp.read_text(encoding="utf-8"))
@@ -139,6 +140,12 @@ def main():
     if r.returncode:
         print(r.stderr, file=sys.stderr); sys.exit(r.returncode)
     print(f"wrote {out}  ({len(slides)} slides, {mmss(start)} planned, {len(qs)} prepared question(s))")
+    if a.pdf:
+        r = subprocess.run([sys.executable, str(HERE / "build_doc_html.py"), str(spec_out), str(out.parent / (out.stem + "-html")),
+                            "--pdf", str(Path(a.pdf).resolve())], capture_output=True, text=True)
+        if r.returncode:
+            print(r.stderr, file=sys.stderr); sys.exit(r.returncode)
+        print(f"wrote {a.pdf}")
 
 
 if __name__ == "__main__":

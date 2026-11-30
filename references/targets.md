@@ -40,16 +40,17 @@ Use when the user asks for impress.js or for 3D canvas transitions: `build_html.
 ## PowerPoint (.pptx)
 
 ```
-python3 <skill>/scripts/build_pptx.py slides.json "<name>.pptx"
-python3 <skill>/scripts/to_pdf.py "<name>.pptx"
-python3 <skill>/scripts/render_pages.py "<name>.pdf" pptx-pages --sheet
+python3 <skill>/scripts/build_pptx.py slides.json "<name>.pptx"       # exits 1 naming slides that overflow
+python3 <skill>/scripts/check.py pptx "<name>.pptx"
+python3 <skill>/scripts/build_html.py slides.json slides/             # same content: its PDF is the one to look at
+python3 <skill>/scripts/export_slides.py slides/index.html "<name>-slides.pdf" --spec slides.json
 ```
 
 With `"template": "source/template.pptx"` in slides.json, the deck is built into the department's template. It keeps the template's slide size (4:3 or 16:9), masters, bands and logos, and its title placeholders and styles. Content stays inside the safe area between the template's top and bottom decorations (`template.py inspect` shows it), and empty placeholders are removed. Name unusual layouts with `"template_layouts": {"cover": "…", "divider": "…", "default": "…"}`. Without a template, the same `slides.json` as the HTML deck. The deck is native and editable: text boxes and shapes, theme colors, speaker notes, mirrored for RTL. `diagram` slides are placed as crisp 2× PNGs rendered by the same kit (Chrome is needed), so they look identical to the HTML deck. Fonts must be installed on the presenting computer (see rtl-and-scripts.md); offer `fonts.py install` (ask first) and always also deliver the PDF.
 
 **Fit check:** `build_pptx.py` measures every text box with the real fonts (`textfit.py`, calibrated against PowerPoint's own line spacing), shrinks text up to 20% where needed, stacks list items by their measured height, and exits 1 naming each slide that still overflows: shorten or split it. `check.py pptx deck.pptx` re-measures any .pptx, including one the user made, and reports text running into the next shape or off the slide, tables taller than the slide, tiny text and missing notes.
 
-**macOS and Office:** PowerPoint and Word are sandboxed. The first time they convert a file in a new folder they may need permission, or show a dialog that blocks automation (`to_pdf.py` then reports "could not open the file"). Ask the user to open the file once in PowerPoint, or to bring PowerPoint to the front and close the dialog, then run it again.
+**Office stays closed.** Nothing in the workflow opens PowerPoint or Word. When the user wants PowerPoint's own PDF, `to_pdf.py "<name>.pptx"` can make it, but ask first: it automates PowerPoint, and macOS asks the user to allow that. PowerPoint and Word are also sandboxed. The first time they convert a file in a new folder they may need permission, or show a dialog that blocks automation (`to_pdf.py` then reports "could not open the file"). Ask the user to open the file once in PowerPoint, or to bring PowerPoint to the front and close the dialog, then run it again.
 
 If a `pptx` skill exists in the environment, it can be used for advanced edits on the generated file.
 

@@ -63,12 +63,16 @@ Paths in the spec are relative to the spec file. Write ASCII digits freely; the 
 
 ```
 python3 <skill>/scripts/check.py spec doc.json --fix                          # Persian hygiene, references present
-python3 <skill>/scripts/build_docx.py doc.json "ارائه-<topic>.docx"
+python3 <skill>/scripts/check.py source doc.json                               # quotes, numbers, pages vs the source
+python3 <skill>/scripts/build_doc_html.py doc.json doc/ --pdf "ارائه-<topic>.pdf"  # the PDF: HTML printed by Chrome
+python3 <skill>/scripts/accessible.py "ارائه-<topic>.pdf" --spec doc.json          # bookmarks, language, direction
+python3 <skill>/scripts/build_docx.py doc.json "ارائه-<topic>.docx"            # the editable Word file
 python3 <skill>/scripts/fonts.py embed-docx "ارائه-<topic>.docx" --pair 1      # fonts travel with the file
-python3 <skill>/scripts/to_pdf.py "ارائه-<topic>.docx"                         # LibreOffice → Word (mac/win)
 python3 <skill>/scripts/check.py pdf "ارائه-<topic>.pdf"                       # fallback fonts, empty pages, edges
 python3 <skill>/scripts/render_pages.py "ارائه-<topic>.pdf" pages --sheet
 ```
+
+Neither step opens Word. The PDF and the .docx come from the same doc.json, so they say the same thing. Pagination differs a little, since Word lays out its own pages, and the contents page in the .docx is a Word field that updates when it is opened. `to_pdf.py` (Word or LibreOffice) is only for a user who wants Word's own PDF. It automates Office, so ask first: macOS will ask them to allow it.
 
 Then **look at `pages/sheet.png`** (and individual pages where something looks off). Check:
 
@@ -92,7 +96,7 @@ Driven by theme.json (colors) and the font pair; defaults are calm and academic:
 
 ## Accessibility
 
-After the PDF exists, run `accessible.py <pdf> --spec doc.json`. It writes bookmarks for every h1/h2, matched to the page where each heading really appears (it skips the contents page), the document language (fa-IR …), title and author, and right-to-left reading direction for RTL documents. Pictures, diagrams and the logo carry alt text from their captions (set `"alt"` on a block to override). The PDF's own tags (reading order for screen readers) come from the exporter. LibreOffice exports tagged (to_pdf.py asks for it); Word via AppleScript does not, so for a fully tagged file use Word's *Save as PDF → Best for electronic distribution and accessibility*. `check.py pdf` reports what is missing.
+After the PDF exists, run `accessible.py <pdf> --spec doc.json`. It writes bookmarks for every h1/h2, matched to the page where each heading really appears (it skips the contents page), the document language (fa-IR …), title and author, and right-to-left reading direction for RTL documents. Pictures, diagrams and the logo carry alt text from their captions (set `"alt"` on a block to override). The PDF's own tags (reading order for screen readers) come from the exporter: Chrome prints `build_doc_html.py`'s PDF tagged, with alt text from every image, diagram, equation and illustration. `check.py pdf` reports what is missing.
 
 ## Revisions
 

@@ -265,6 +265,50 @@ class Deck:
                 return l
         return self.blank
 
+    def visual(self, slide, v, x, y, w, h, panel=False):
+        """an SVG illustration (rendered with the theme's colours) or a photo, fitted into the box; photos are
+        cropped to fill it and get their credit line"""
+        if not v:
+            return False
+        if isinstance(v, str):
+            v = {"svg": v} if v.lower().endswith(".svg") else {"image": v}
+        if v.get("svg"):
+            import illustration as I
+            theme = dict(self.t)
+            if panel:          # on the dark divider panel the drawing takes the panel's light tones
+                theme.update(ink=self.t["onPanel"], ink2=self.t["onPanel"], ink3=self.t["onPanel2"],
+                             paper=self.t["panel"], raised=self.t.get("panelRaised", self.t["panel"]))
+            png = I.png(self.base / v["svg"], self.base / ".illustrations" / f"{Path(v['svg']).stem}-{'p' if panel else 'n'}.png", theme, 900)
+            from PIL import Image
+            with Image.open(png) as im:
+                iw, ih = im.size
+            k = min(w / iw, h / ih)
+            pw, ph = iw * k, ih * k
+            pic = slide.shapes.add_picture(str(png), px(self.X(x + (w - pw) / 2, pw)), px(y + (h - ph) / 2), px(pw), px(ph))
+            alt(pic, v.get("alt") or "illustration")
+            return True
+        path = self.base / v["image"]
+        if not path.exists():
+            self.note("error", f"photo not found: {v['image']}")
+            return False
+        from PIL import Image
+        with Image.open(path) as im:
+            iw, ih = im.size
+        pic = slide.shapes.add_picture(str(path), px(self.X(x, w)), px(y), px(w), px(h))
+        r_img, r_box = iw / ih, w / h                 # crop to fill the box (object-fit: cover)
+        if r_img > r_box:
+            c = (1 - r_box / r_img) / 2
+            pic.crop_left = pic.crop_right = c
+        else:
+            c = (1 - r_img / r_box) / 2
+            pic.crop_top = pic.crop_bottom = c
+        alt(pic, v.get("alt") or "photo")
+        if v.get("credit"):
+            self.box(slide, x + w - 12 - min(w - 24, 9 * len(v["credit"]) + 20), y + h - 44, min(w - 24, 9 * len(v["credit"]) + 20), 32, "#333333", radius=6)
+            self.text(slide, x + w - 12 - min(w - 24, 9 * len(v["credit"]) + 20) + 10, y + h - 40, min(w - 44, 9 * len(v["credit"])), 26,
+                      v["credit"], size=10, color="#FFFFFF", fit=False)
+        return True
+
     def mark(self, slide):
         """start of one reveal step: shapes added after this belong to it (see reveal())"""
         self._steps.append(len(slide.shapes))
@@ -422,6 +466,14 @@ class Deck:
         # the cover's one rich moment: a panel carrying the logo large. Logos are usually drawn for
         # light paper, so the panel is the raised tone when there is a logo, the dark panel otherwise.
         has_logo = bool(logo and (self.base / logo).exists())
+        vis = s.get("visual") or (s.get("art") if isinstance(s.get("art"), (str,)) or (isinstance(s.get("art"), dict) and (s["art"].get("svg") or s["art"].get("image"))) else None)
+        if vis:
+            is_photo = not (isinstance(vis, dict) and vis.get("svg")) and not str(vis).lower().endswith(".svg")
+            if not is_photo:
+                self.box(sl, 1000, 64, 528, self.B - 128, self.t["raised"])
+            self.visual(sl, vis, 1000 + (0 if is_photo else 40), 64 + (0 if is_photo else 40),
+                        528 - (0 if is_photo else 80), self.B - 128 - (0 if is_photo else 80))
+            return
         self.box(sl, 1000, 64, 528, self.B - 128, self.t["raised"] if has_logo else self.t["panel"])
         if logo and (self.base / logo).exists():
             pic = sl.shapes.add_picture(str(self.base / logo), 0, 0, height=px(300))
@@ -488,10 +540,12 @@ class Deck:
             return
         sl = self.new(s, self.t["panel"])
         n = str(s.get("number", 1)) if self.digits else f"{s.get('number', 1):02d}"   # no leading zero in native digits
+        tw = 820 if s.get("visual") else 1400
         self.text(sl, 72, 220, 600, 200, self.loc(n), size=96, color=self.t["onPanel2"])
-        self.text(sl, 72, 440, 1400, 120, s.get("title", ""), size=40, color=self.t["onPanel"], font=self.hfont)
+        self.text(sl, 72, 440, tw, 120, s.get("title", ""), size=40, color=self.t["onPanel"], font=self.hfont)
         if s.get("subtitle"):
-            self.text(sl, 72, 570, 1300, 80, s["subtitle"], size=18, color=self.t["onPanel2"])
+            self.text(sl, 72, 570, tw, 80, s["subtitle"], size=18, color=self.t["onPanel2"])
+        self.visual(sl, s.get("visual"), 968, 130, 560, 640, panel=True)
         self.pageno(sl, self.t["onPanel2"])
 
     def flow(self, entries, top, bottom, gap):
@@ -517,13 +571,20 @@ class Deck:
         sl = self.new(s)
         y = self.header(sl, s) + 8
         bottom = self.B - (110 if s.get("cite") else 70)
+        tw = 780 if s.get("visual") else 1180
+        if s.get("visual"):
+            self.visual(sl, s["visual"], 968, y, 560, bottom - y)
         entries, kinds = [], []
         for it in s["items"]:
             t, d = (it.get("text"), it.get("detail")) if isinstance(it, dict) else (it, None)
-            entries.append((t, 20, 1180, None)); kinds.append("item")
+            entries.append((t, 20, tw, None)); kinds.append("item")
             if d:
-                entries.append((d, 14, 1180, None)); kinds.append("detail")
+                entries.append((d, 14, tw, None)); kinds.append("detail")
         ys, hs, k = self.flow(entries, y, bottom, 14)
+        if ys:                                    # centre the list in the space under the title, as the HTML deck does
+            spare = bottom - (ys[-1] + hs[-1])
+            if spare > 0:
+                ys = [yy + spare / 2 for yy in ys]
         for (c, sz, w, ln), kind, yy, hh in zip(entries, kinds, ys, hs):
             size = max(12, round(sz * k))
             if kind == "item":

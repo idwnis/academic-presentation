@@ -45,7 +45,7 @@
   if (/[?&]print\b/.test(location.search)) {
     document.body.classList.add("print-mode");
     slides.forEach(function (s) { s.classList.add("in", "shown"); });
-    Array.prototype.forEach.call(document.querySelectorAll(".step"), function (el) { el.classList.add("on"); });
+    Array.prototype.forEach.call(document.querySelectorAll(".rv"), function (el) { el.classList.add("on"); });
     Array.prototype.forEach.call(document.querySelectorAll("[data-count]"), function (el) { el.textContent = num(+el.dataset.count); });
     if (/[?&]framed\b/.test(location.search)) {
       document.body.classList.add("framed");
@@ -74,12 +74,20 @@
     function lumi(c) { return c.slice(0, 3).map(function (v) { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); })
       .reduce(function (a, v, i) { return a + v * [.2126, .7152, .0722][i]; }, 0); }
     function bgOf(el) {
+      // translucent layers (a credit chip over a photo) are composited onto the next solid background
+      var layers = [];
+      function flat(base) {
+        return layers.reduceRight(function (acc, l) {
+          return [0, 1, 2].map(function (k) { return l[k] * l[3] + acc[k] * (1 - l[3]); });
+        }, base.slice(0, 3));
+      }
       for (var e = el; e && e !== document.documentElement; e = e.parentElement) {
         var cs = getComputedStyle(e), c = rgb(cs.backgroundColor);
         if (cs.backgroundImage && cs.backgroundImage !== "none" && !e.classList.contains("mark")) return null;
-        if (c.length < 4 || c[3] > .9) return c;
+        if (c.length < 4 || c[3] > .9) return flat(c);
+        if (c[3] > .05) layers.push(c);
       }
-      return [255, 255, 255];
+      return flat([255, 255, 255]);
     }
     function run() {
       var out = [];
@@ -170,7 +178,7 @@
   var notes = document.getElementById("notes");
 
   // ---------- step reveal: slides with .step items show them one per "next" ----------
-  function stepsOf(s) { return s.querySelectorAll(".step"); }
+  function stepsOf(s) { return s.querySelectorAll(".rv"); }
   function setSteps(s, n) {
     var st = stepsOf(s);
     if (EMBED) n = st.length;                    // presenter-view frames show the whole slide

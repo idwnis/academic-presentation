@@ -2,7 +2,8 @@
 """Regression evals for the academic-presentation skill. Run after every change to the skill.
 
   python3 evals/run.py            # everything this machine can run (Office/LibreOffice steps if present)
-  python3 evals/run.py --quick    # no Office conversion, no network
+  python3 evals/run.py --quick    # no network
+  python3 evals/run.py --office   # also drive Word/PowerPoint/LibreOffice (macOS asks to allow it)
   python3 evals/run.py --keep     # keep the work folder and print its path
   python3 evals/run.py -k fonts   # only tests whose name contains "fonts"
 
@@ -67,7 +68,7 @@ def has_browser():
 
 
 def has_office():
-    if QUICK:
+    if QUICK or "--office" not in sys.argv:      # Office automation needs the user's permission: opt-in only
         return False
     return bool(shutil.which("soffice") or Path("/Applications/LibreOffice.app").exists()
                 or Path("/Applications/Microsoft Word.app").exists())
@@ -462,7 +463,7 @@ def _():
     (W / "rev.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
     sh(S / "build_html.py", "rev.json", "deck-rev")
     html = (W / "deck-rev" / "index.html").read_text(encoding="utf-8")
-    assert html.count('class="a step"') == 5 and 'data-presenter="علی"' in html
+    assert html.count('class="a rv"') == 5 and 'data-presenter="علی"' in html
     out = sh(S / "check.py", "deck", "deck-rev/index.html")
     assert "0 error(s)" in out or "no issues" in out, out
     sh(S / "build_pptx.py", "rev.json", "rev.pptx")
@@ -506,6 +507,67 @@ def _():
                                                         {"layout": "points", "title": "p", "items": ["a"], "min": 2, "cite": "p. 1"}]}
     (W / "tm.json").write_text(json.dumps(tm))
     assert "add up to 4, the talk is 10" in sh(S / "check.py", "spec", "tm.json", ok=(0, 1))
+
+
+
+@test("document: HTML → Chrome PDF with numbered contents, tagged, no Office", has_browser)
+def _():
+    out = sh(S / "build_doc_html.py", "doc-fa.json", "doc-html", "--pdf", "doc-html.pdf")
+    assert "doc-html.pdf" in out, out
+    sh(S / "accessible.py", "doc-html.pdf", "--spec", "doc-fa.json")
+    d = fitz().open(W / "doc-html.pdf")
+    toc_text = d[1].get_text()
+    assert any(c in toc_text for c in "۲۳۴"), toc_text[:200]          # page numbers filled in on the contents page
+    r = json.loads(sh(S / "accessible.py", "doc-html.pdf", "--report"))
+    assert r["tagged"] and r["lang"] == "fa-IR" and r["outline_entries"] >= 3, r
+    assert "0 error(s)" in sh(S / "check.py", "pdf", "doc-html.pdf", ok=(0, 1))
+
+
+@test("illustrations: check rules, themed PNG, inlined in HTML, placed in PowerPoint and Word", has_browser)
+def _():
+    (W / "art").mkdir(exist_ok=True)
+    (W / "art" / "ok.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 520"><rect class="soft" '
+                                      'width="480" height="520" rx="24"/><circle class="accent" cx="240" cy="260" r="80"/>'
+                                      '<path class="line" d="M40 460 H440"/></svg>')
+    (W / "art" / "bad.svg").write_text('<svg viewBox="0 0 10 10"><script>alert(1)</script><rect fill="#ff0000"/></svg>')
+    assert "✓ ok.svg" in sh(S / "illustration.py", "check", "art/ok.svg")
+    out = sh(S / "illustration.py", "check", "art/bad.svg", ok=(1,))
+    assert "script is not allowed" in out and "literal colours" in out, out
+    sh(S / "illustration.py", "png", "art/ok.svg", "ok.png", "--theme", "theme.json")
+    from PIL import Image
+    assert Image.open(W / "ok.png").mode == "RGBA"
+    sp = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    sp["slides"][0]["visual"] = {"svg": "art/ok.svg", "alt": "x"}
+    sp["slides"][3]["visual"] = "art/ok.svg"
+    sp["slides"][2]["visual"] = "art/ok.svg"
+    (W / "vis.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_html.py", "vis.json", "deck-vis")
+    html = (W / "deck-vis" / "index.html").read_text(encoding="utf-8")
+    assert html.count('class="accent"') == 3 and "with-visual" in html and "divider-split" in html
+    out = sh(S / "check.py", "deck", "deck-vis/index.html")
+    assert "0 error(s)" in out or "no issues" in out, out
+    sh(S / "build_pptx.py", "vis.json", "vis.pptx")
+    from pptx import Presentation
+    prs = Presentation(W / "vis.pptx")
+    assert sum(1 for sh_ in prs.slides[3].shapes if sh_.shape_type == 13) == 1
+    assert "0 error(s)" in sh(S / "check.py", "pptx", "vis.pptx")
+    doc = {"lang": "fa", "theme": "theme.json", "cover": {"title": "t"},
+           "blocks": [{"type": "visual", "visual": {"svg": "art/ok.svg", "alt": "x"}, "caption": "شکل ۱"}]}
+    (W / "doc-vis.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_docx.py", "doc-vis.json", "doc-vis.docx")
+    sh(S / "build_doc_html.py", "doc-vis.json", "doc-vis", "--pdf", "doc-vis.pdf")
+
+
+@test("photos: search openly licensed images, contact sheet, credits", lambda: not QUICK)
+def _():
+    out = sh(S / "find_images.py", "search", "lecture hall", "--n", "6", "--out", "imgs")
+    cands = json.loads((W / "imgs" / "candidates.json").read_text(encoding="utf-8"))["candidates"]
+    assert cands and all(not any(x in c["license"].upper() for x in ("NC", "ND")) for c in cands), out
+    assert (W / "imgs" / "candidates.html").exists()
+    import find_images as FI
+    c = {"creator": "A. Person", "license": "CC BY 4.0", "source": "Wikimedia Commons"}
+    assert FI.credit_line(c) == "Photo: A. Person, CC BY 4.0, via Wikimedia Commons"
+    assert FI.credit_line(c, "fa") == "عکس: A. Person، CC BY 4.0، Wikimedia Commons"
 
 
 # ---------------------------------------------------------------- report

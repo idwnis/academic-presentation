@@ -40,7 +40,8 @@ Write these down for yourself, derived from the topic and audience. Never from w
 - Tracking: slightly negative for large Latin display text only. **Never track Arabic-script text.** Letter-spacing breaks the joins.
 - Leading: tight on big titles (1.15–1.25 Latin, 1.4 Arabic script), comfortable on body (1.6–1.8).
 - Numbers: tabular figures, one format, native digits for the language (see rtl-and-scripts.md).
-- Minimum sizes at 1600×900: 16px for meta text (kicker, source line, page number, axis ticks, captions), 20px for everything else, body 24–28px, titles 48–56px, cover 72–80px. `check.py deck` measures this.
+- Sizes at 1600×900, for a slide read from the back of a room: meta text (source line, page number, photo credits, axis ticks) 16–20px, everything else at least 22px, body 28–34px (44px when a slide has three short points or fewer), titles 60px, cover 88px. `check.py deck` measures the minimums.
+- Composition: the title sits at the top, the body fills the space below and is centred in it, and the source line closes the slide as a margin note led by a short accent rule (the deck's signature). No dead band under three short bullets: let them grow, or give the slide a visual (references/illustration.md).
 
 ## Icons and images
 
@@ -71,7 +72,7 @@ Write these down for yourself, derived from the topic and audience. Never from w
 - [ ] 4px rhythm; equal elements equal; columns aligned
 - [ ] One neutral ramp + one accent; contrast checks passed; no gradients, glows or blobs
 - [ ] No emoji; one icon set
-- [ ] Two typefaces max; no tracking on Arabic script; no ALL-CAPS labels; no text under 20px
+- [ ] Two typefaces max; no tracking on Arabic script; no ALL-CAPS labels; no text under 22px except meta (16–20px)
 - [ ] Every number, figure and quote has a source line
 - [ ] Varied layouts; no run of three or more identical layouts
 - [ ] Motion is one entrance per slide, nothing loops, and reduced motion is respected

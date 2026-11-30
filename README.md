@@ -12,7 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-19324D.svg)](LICENSE)
 [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-SKILL.md-0F7A6E.svg)](SKILL.md)
 [![RTL ready](https://img.shields.io/badge/RTL-Persian%20%C2%B7%20Arabic%20%C2%B7%20Hebrew-19324D.svg)](references/rtl-and-scripts.md)
-[![Evals](https://img.shields.io/badge/evals-29%20checks-0F7A6E.svg)](evals/)
+[![Evals](https://img.shields.io/badge/evals-32%20checks-0F7A6E.svg)](evals/)
 [![Python](https://img.shields.io/badge/python-3.9%2B-19324D.svg)](scripts/doctor.py)
 
 [Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Outputs](#outputs) · [Persian and RTL](#persian-and-rtl-support) · [FAQ](#faq) · [فارسی](#فارسی)
@@ -40,9 +40,9 @@ It works with **Claude Code, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI** 
 - **Source first:** upload a PDF or scan and give a page range (printed or PDF page numbers), or let the agent propose real sources for your approval. It extracts text with OCR fallback, and pulls figures, tables and charts with their captions.
 - **Intake card:** collects the language, presenter, professor, institute (with its logo), degree, venue, duration and date in one message, and remembers them in `presentation.json` so the work can resume in a new chat or another agent.
 - **Venue standards:** timing, slide counts, structure and citation style for a class, seminar, defense, proposal or conference.
-- **Word + PDF document:** a designed, accessible document with a cover, contents, tables, diagrams, key points, Q&A, glossary and references, with embedded fonts and PDF bookmarks.
-- **Slides on many platforms:**
-  - an interactive **HTML deck** (the default), with a spring-physics engine, swipe and keyboard navigation, and a presenter view with notes and a timer
+- **Word + PDF document, no Office needed:** a designed, accessible document with a cover, a contents page with real page numbers, tables, diagrams, equations, key points, Q&A, glossary and references. The PDF is laid out as a web page in the deck's theme and printed by Chrome; the .docx is written directly with embedded fonts. Word and PowerPoint are never opened, so there are no permission prompts.
+- **Slides, with the HTML deck as the main way to present:**
+  - an interactive **HTML deck** (recommended), with type set for projection, content composed to fill the slide, a spring-physics engine, swipe and keyboard navigation, and a presenter view with notes and a timer
   - **impress.js**
   - **PowerPoint (.pptx)**, which also builds into your faculty template
   - **Google Slides**
@@ -50,6 +50,7 @@ It works with **Claude Code, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI** 
   - **PDF**
 - **Style suggestions:** 80 presentation design systems (Swiss, Modern Academic, Editorial, Scientific, Consulting, Bauhaus and more) scored for your venue, field and degree. You see previews and choose the style.
 - **Fonts:** 10 English + Persian pairings (Inter + Vazirmatn by default; also Estedad, Shabnam and Lalezar), downloaded and embedded automatically.
+- **Visuals made for the talk:** the agent draws SVG illustrations for the cover, section dividers and key slides, in a shared style whose colours come from the chosen theme. Or, if you prefer photos, it searches openly licensed images (Openverse, Wikimedia Commons), shows you a contact sheet, downloads only the ones you pick and credits each one on its slide.
 - **Diagram kit:** cycle, matrix/SWOT, hierarchy, timeline, pyramid, Venn, process, bar, line, scatter (with a trend line) and donut charts, all native vector and direction-aware.
 - **Equations and code:** TeX equations with a symbol legend, typeset without a LaTeX install, and monospace code slides, in HTML, PowerPoint and Word. Both stay left to right in Persian decks.
 - **References:** APA, IEEE and Chicago from a DOI (Crossref), an ISBN (Open Library, Google Books) or a BibTeX export from Zotero or Mendeley, plus Persian references.
@@ -90,7 +91,7 @@ Then ask your agent, in any language:
 |------|-----|
 | Python 3.9+ with the packages in [`requirements.txt`](requirements.txt) | everything (`install.sh --deps`) |
 | Google Chrome, Chromium, Edge or Brave | HTML deck QA, slide PDF, diagrams, handouts |
-| Microsoft Word/PowerPoint or LibreOffice | Word and PowerPoint → PDF |
+| Microsoft Office or LibreOffice (optional) | only if you want Word's or PowerPoint's own PDF; the skill makes every PDF with Chrome |
 | Tesseract (optional) | OCR for scanned books |
 
 ## How it works
@@ -123,12 +124,14 @@ The conversation stays in your language. The **document and slide direction foll
 | Format | Built by | Notes |
 |--------|----------|-------|
 | Word `.docx` | `scripts/build_docx.py` | RTL paragraphs and tables, embedded fonts, alt text, faculty `.docx` templates |
-| PDF document | `scripts/to_pdf.py` + `accessible.py` | bookmarks from headings, language, title, RTL reading order |
+| PDF document | `scripts/build_doc_html.py --pdf` + `accessible.py` | printed by Chrome: contents with page numbers, running header, bookmarks, language, RTL reading order, tagged |
 | HTML deck | `scripts/build_html.py` | offline, no CDN; fullscreen (F), notes (N), presenter view (P) with a timer (T) |
 | impress.js | `build_html.py --engine impress` | 3D canvas with mirrored arrows for RTL |
 | PowerPoint `.pptx` | `scripts/build_pptx.py` | native tables, speaker notes, click reveals, text fitted with the real fonts, builds into a faculty `.pptx` template |
 | Google Slides / Keynote | via `.pptx` | font guidance for each platform |
-| Slide PDF | `scripts/export_slides.py` | tagged PDF with an outline of slide titles |
+| Slide PDF | `scripts/export_slides.py` | tagged PDF with an outline of slide titles, for every platform (PowerPoint decks too) |
+| Illustrations | written by the agent, `scripts/illustration.py` | themed SVG, inlined in HTML, rendered for PowerPoint and Word |
+| Photos | `scripts/find_images.py` | openly licensed only, user picks, credit on the slide |
 | Handouts | `scripts/handout.py` | notes, 3-up, 6-up |
 | Rehearsal pack | `scripts/rehearsal.py` | timed script, Q&A, checklist (Word) |
 
@@ -150,8 +153,9 @@ Details: [`references/rtl-and-scripts.md`](references/rtl-and-scripts.md).
 ```text
 SKILL.md                 the workflow, gates and rules the agent follows
 references/              intake, standards, document, styles (80), fonts (10 pairs), slide design, RTL, diagrams, platforms
-scripts/                 24 Python tools: extract, build (docx/pptx/html), check, cite, state, handout, accessibility …
+scripts/                 27 Python tools: extract, build (docx/pptx/html), check, cite, state, handout, accessibility …
 assets/html-deck/        the direction-aware slide engine, presenter view, impress.js
+assets/doc/              the print stylesheet for the document (A4, RTL/LTR)
 assets/fonts/            Inter + Vazirmatn (SIL OFL)
 evals/                   run.py regression suite (23 checks) + agent-behavior scenarios
 brand/                   logo, colours, icons, guidelines and sample images (not part of the installed skill)
@@ -162,8 +166,9 @@ install.sh               links the skill into Claude, Codex, Gemini and ~/.agent
 ## Testing
 
 ```bash
-python3 evals/run.py           # 29 checks: fixture books in Persian and English through every script
-python3 evals/run.py --quick   # skip Office and network
+python3 evals/run.py           # 31 checks: fixture books in Persian and English through every script
+python3 evals/run.py --quick   # no network
+python3 evals/run.py --office  # also the Office conversion check (macOS asks to allow automation)
 ```
 
 [`evals/scenarios.md`](evals/scenarios.md) holds nine agent-behavior scenarios (a silent student, no source, an English deck for a Persian speaker, resuming in a new chat, a faculty template, slides only, a bullet-heavy draft, deadline pressure, a group talk with formulas), with pass criteria and a results log. Run them after you edit `SKILL.md`.
@@ -178,6 +183,9 @@ Yes. Give it the faculty `.pptx` (or `.docx`). `template.py` reads its layouts, 
 
 **Does it work for Arabic, Urdu or Hebrew?**
 Yes. Direction, digits and fonts follow the presentation language. Persian has the deepest support, including the orthography normalizer.
+
+**Do I need Microsoft Office?**
+No. The deck is HTML, the PDFs are printed by Chrome, and the .docx and .pptx files are written directly. Office is only used if you ask for Word's or PowerPoint's own PDF, and the agent asks first, because macOS will ask you to allow it.
 
 **Can I present without internet?**
 Yes. The HTML deck bundles its fonts and engine, so it runs from a folder or a USB stick.
