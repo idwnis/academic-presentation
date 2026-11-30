@@ -5,7 +5,7 @@ The document is the full written version of the talk: the user reads it to prepa
 ## Content structure
 
 1. **Cover** — optional top line (e.g. «به نام خدا»), logo, institute, faculty, kicker ("Class presentation · Chapter 1"), title, subtitle, source line with range, facts (presenter, professor, course), date.
-2. **Contents** — static list of h1/h2 (the builder generates it; Word TOC fields would need a manual update).
+2. **Contents** — h1/h2. In the PDF with real page numbers; in the .docx a static list of headings without page numbers (Word fields would need a manual update).
 3. **Objectives** — 3–5 bullets: what the audience will understand.
 4. **Sections** — follow the approved outline. Per section: short paragraphs (3–5 sentences), bullets for enumerations, a table where the source compares things, a `note` box for a presenter's remark or a definition, a quote with page for a key definition.
 5. **Key messages** — 3–6 numbered one-liners.
@@ -55,24 +55,24 @@ The full schema is in the script's header. Minimal example:
 
 For a conference talk or a defense, the document is an extended abstract of the talk: the paper's own sections (problem, method, results, contribution), its figures and tables, and references. Leave out the classroom parts (objectives, review questions, glossary) unless the user wants them.
 
-Equations are TeX in matplotlib's mathtext subset (fractions, roots, sums, integrals, Greek, sub/superscripts, `\left( \right)`; no `align`/`matrix` environments: write a derivation as a list of lines; for a matrix or a system the subset can't set, crop the equation from the source page with `extract_figures.py --crop` and use it as an image). They render as images at text size, always left to right, with the number at the end. Code blocks are monospace (`"mono_font"`, default Consolas) on a tinted panel, left to right in every document.
+Equations are TeX in matplotlib's mathtext subset (fractions, roots, sums, integrals, Greek, sub/superscripts, `\left( \right)`; no `align`/`matrix` environments: write a derivation as a list of lines; for a matrix or a system the subset can't set, crop the equation from the source page with `extract_figures.py --crop` and use it as an image). They render as images at text size, always left to right, with the number at the end. Code blocks are monospace (`"mono_font"`, default IBM Plex Mono, bundled into the PDF and embedded into the .docx by `fonts.py embed-docx`) on a tinted panel, left to right in every document. `check.py spec --fix` never touches `code`, `tex` or file paths.
 
 Paths in the spec are relative to the spec file. Write ASCII digits freely; the builder converts digits to Persian/Arabic-Indic in Arabic-script paragraphs (`"digits": "latin"` turns that off) and leaves Latin-only lines (English references) LTR.
 
 ## Build
 
 ```
-python3 <skill>/scripts/check.py spec doc.json --fix                          # Persian hygiene, references present
 python3 <skill>/scripts/check.py source doc.json                               # quotes, numbers, pages vs the source
+python3 <skill>/scripts/check.py spec doc.json --fix                          # Persian hygiene, references present
 python3 <skill>/scripts/build_doc_html.py doc.json doc/ --pdf "ارائه-<topic>.pdf"  # the PDF: HTML printed by Chrome
 python3 <skill>/scripts/accessible.py "ارائه-<topic>.pdf" --spec doc.json          # bookmarks, language, direction
 python3 <skill>/scripts/build_docx.py doc.json "ارائه-<topic>.docx"            # the editable Word file
-python3 <skill>/scripts/fonts.py embed-docx "ارائه-<topic>.docx" --pair 1      # fonts travel with the file
+python3 <skill>/scripts/fonts.py embed-docx "ارائه-<topic>.docx" --pair <font_pair>  # fonts travel with the file (doc.json's pair; 1 by default)
 python3 <skill>/scripts/check.py pdf "ارائه-<topic>.pdf"                       # fallback fonts, empty pages, edges
 python3 <skill>/scripts/render_pages.py "ارائه-<topic>.pdf" pages --sheet
 ```
 
-Neither step opens Word. The PDF and the .docx come from the same doc.json, so they say the same thing. Pagination differs a little, since Word lays out its own pages, and the contents page in the .docx is a Word field that updates when it is opened. `to_pdf.py` (Word or LibreOffice) is only for a user who wants Word's own PDF. It automates Office, so ask first: macOS will ask them to allow it.
+Neither step opens Word. The PDF and the .docx come from the same doc.json, so they say the same thing. Pagination differs a little, since Word lays out its own pages, and the contents page in the .docx lists the headings without page numbers. `to_pdf.py` (Word or LibreOffice) is only for a user who wants Word's own PDF. It automates Office, so ask first: macOS will ask them to allow it.
 
 Then **look at `pages/sheet.png`** (and individual pages where something looks off). Check:
 
@@ -80,14 +80,14 @@ Then **look at `pages/sheet.png`** (and individual pages where something looks o
 - [ ] direction: RTL paragraphs right-aligned, tables mirrored (first column on the right), bullets on the start side
 - [ ] digits native in Arabic-script text; English references left intact with punctuation at the end
 - [ ] no heading alone at the bottom of a page; no table overflowing the margin; no empty page
-- [ ] fonts: no fallback (Arial/Times/Tahoma) except bullet spacing — `python3 -c "import fitz;…get_fonts()"` lists them
+- [ ] fonts: `check.py pdf` warns about any font outside the catalog (a system fallback for missing glyphs)
 - [ ] header text from page 2; page numbers in the footer
 
 ## Design
 
 Driven by theme.json (colors) and the font pair; defaults are calm and academic:
 
-- A4, 2.2 cm margins, body 11.5 pt, line spacing 1.5 for Arabic script (1.3 Latin), justified paragraphs.
+- A4, 2.2 cm margins, body 11.5 pt, justified paragraphs. Line spacing: Word "1.5 lines" for Arabic script (1.3 Latin); the PDF uses 1.95 (1.75 Latin) in CSS terms, which looks the same.
 - Heading 1 in ink with a hairline rule beneath; Heading 2 in the accent ink; numbered headings optional (`1.` / `1-1.`).
 - Tables: dark header row (panel color), zebra rows in the raised tone, hairline borders, first column emphasized.
 - Note/quote boxes: raised fill with a hairline border — no colored side bars, no shadows, no icons.

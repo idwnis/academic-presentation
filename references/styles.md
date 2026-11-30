@@ -1,6 +1,6 @@
 # Choosing a style with the user
 
-The catalog ([styles.json](styles.json)) holds 80 presentation design systems in 6 groups, each with a background, ink, and accent color (plus a surface and second accent where the style needs them), an academic-fit score, and the venues and fields it suits. [fonts.json](fonts.json) holds 10 English + Persian font pairings and which pairing goes with which style. The defaults are Inter + Vazirmatn.
+The catalog ([styles.json](styles.json)) holds 80 presentation design systems in 6 groups, each with a background, ink, and accent color (plus a surface and second accent where the style needs them), an academic-fit score, and the venues and fields it suits. [fonts.json](fonts.json) holds 11 font pairings (10 English + Persian, 1 English + Hebrew) and which pairing goes with which style. The defaults are Inter + Vazirmatn.
 
 ## 0. If the department gives a template
 
@@ -35,7 +35,7 @@ This renders the real cover slide in each style, with its font pair and the real
 
 One message holds the four options and the platform question. Per option:
 
-> **2. Modern Academic** — calm navy on white, made for seminars and defenses. Colors `#FFFFFF · #19324D · #B8C7D9`. Font: Source Sans 3 + Vazirmatn (very readable in text-heavy slides).
+> **2. Modern Academic** — calm navy on white, made for seminars and defenses. Colors `#FFFFFF · #19324D · #B8C7D9`. Font: Inter + Vazirmatn (clean and very readable; the default pair).
 
 Then say:
 - "Any style can use your institute's color as the accent." Each suggestion includes a `brand_variant`.

@@ -426,6 +426,108 @@ def _():
     assert "another language" in out and "number ۸۵٪" in out and "number 42" in out, out
 
 
+@test("check.py source: altered quotes fail, ellipsis passes, omissions warn")
+def _():
+    (W / "alt-src.txt").write_text("=== page 12 ===\nOrganizations are social entities that are goal-directed, are designed "
+                                   "as deliberately structured activity systems, and are linked to the external environment. "
+                                   "An organization exists when people interact with one another to perform essential "
+                                   "functions that help attain goals. Managers deliberately structure resources.\n", encoding="utf-8")
+    q = lambda t: {"layout": "quote", "title": "t", "text": t, "cite": "p. 12", "notes": "n"}
+    sp = {"lang": "en", "slides": [
+        q("Organizations are not social entities that are goal-directed and linked to the external environment."),
+        q("An organization exists when managers interact with one another to perform functions that help attain goals."),
+        q("An organization exists when people interact with one another to perform essential functions that help attain goals."),
+        q("Organizations are social entities that are goal-directed … linked to the external environment."),
+        q("Organizations are social entities that are goal-directed and are linked to the external environment."),
+        {"layout": "points", "title": "t", "items": ["x"], "cite": "خاص 40 مورد، pp. 12-30", "notes": "n"}]}
+    (W / "alt.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "source", "alt.json", "--source", "alt-src.txt", ok=(1,))
+    assert "slide 1: quotation not found" in out and "not" in out.split("slide 1:")[1].split("\n")[0], out
+    assert "slide 2: quotation not found" in out and "managers" in out, out
+    assert "slide 3:" not in out and "slide 4:" not in out, out
+    assert "slide 5: quotation differs" in out and "partly outside" in out and "page 40" not in out, out
+    sh(S / "check.py", "source", "alt.json", "--source", "missing.txt", ok=(1,))
+
+
+@test("check.py spec --fix: code, TeX and file paths stay byte for byte")
+def _():
+    code = "def f(x):\n    # ضرب در 2\n    return x * 2"
+    sp = {"lang": "fa", "slides": [
+        {"layout": "code", "title": "کد", "code": code, "caption": "کد 1", "notes": "ن"},
+        {"layout": "image", "title": "چشم تر و کتاب ها", "image": "source/figures/نمودار-1.png",
+         "visual": {"svg": "art/طرح-2.svg", "alt": "a"}, "cite": "ص ۱۲", "notes": "ن"},
+        {"layout": "equation", "title": "معادله", "tex": "\\text{سود} = 2x + 1", "cite": "ص ۲", "notes": "ن"}]}
+    (W / "verb.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "check.py", "spec", "verb.json", "--fix", ok=(0, 1))
+    got = json.loads((W / "verb.json").read_text(encoding="utf-8"))["slides"]
+    assert got[0]["code"] == code and got[0]["caption"] == "کد ۱", got[0]
+    assert got[1]["image"] == "source/figures/نمودار-1.png" and got[1]["visual"]["svg"] == "art/طرح-2.svg", got[1]
+    assert got[1]["title"] == "چشم تر و کتاب\u200cها", got[1]["title"]
+    assert got[2]["tex"] == "\\text{سود} = 2x + 1", got[2]
+
+
+@test("extract_source: Word pages, pageless text, form feeds")
+def _():
+    import docx
+    from docx.enum.text import WD_BREAK
+    d = docx.Document()
+    for pg in range(1, 5):
+        d.add_paragraph(f"Page {pg} words about organizations.")
+        d.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+    d.save(W / "paged.docx")
+    sh(S / "extract_source.py", "paged.docx", "--pages", "2-3", "--out", "paged.txt")
+    t = (W / "paged.txt").read_text(encoding="utf-8")
+    assert "=== page 2 ===" in t and "Page 3 words" in t and "Page 1" not in t and "Page 4" not in t, t
+    d = docx.Document()
+    d.add_paragraph("No pages here at all, only one long section of text about structure.")
+    d.save(W / "flat.docx")
+    out = sh(S / "extract_source.py", "flat.docx", "--pages", "11-21", "--out", "flat.txt")
+    assert "no page information" in out and "=== page 0" in (W / "flat.txt").read_text(encoding="utf-8"), out
+    (W / "flat.json").write_text(json.dumps({"lang": "en", "slides": [{"layout": "quote", "title": "t", "cite": "p. 14",
+                                 "text": "only one long section of text about structure", "notes": "n"}]}), encoding="utf-8")
+    out = sh(S / "check.py", "source", "flat.json", "--source", "flat.txt")
+    assert "no page numbers" in out and "outside" not in out, out
+    (W / "ff.txt").write_text("one\fthe second page\fthird", encoding="utf-8")
+    out = sh(S / "extract_source.py", "ff.txt", "--pages", "2")
+    assert "=== page 2 ===\nthe second page" in out and "third" not in out, out
+
+
+@test("fonts: Hebrew deck gets a Hebrew face; uncovered glyphs fail; PDF embeds real fonts", lambda: has_browser() and not QUICK)
+def _():
+    sh(S / "styles.py", "theme", "--style", "14", "--out-json", "theme-he.json")
+    sp = {"lang": "he", "theme": "theme-he.json", "slides": [
+        {"layout": "cover", "title": "מבנה ארגוני", "subtitle": "מצגת", "notes": "פתיחה"},
+        {"layout": "points", "title": "שלושה רכיבים של ארגון", "items": ["אנשים ויחסים", "מטרות", "תיאום"],
+         "cite": "עמ' 12", "notes": "הסבר"}]}
+    (W / "he.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_html.py", "he.json", "he-deck")
+    assert "Noto Sans Hebrew" in (W / "he-deck" / "fonts.css").read_text(encoding="utf-8")
+    sh(S / "check.py", "deck", "he-deck/index.html")
+    sh(S / "export_slides.py", "he-deck/index.html", "he.pdf")
+    out = sh(S / "check.py", "pdf", "he.pdf", ok=(0, 1))
+    assert "outside the skill's catalog" not in out and "NotoSansHebrew" in out, out
+    sp["font_pair"], sp["fonts"] = 1, {"latin": "Inter", "arabic": "Vazirmatn"}   # forced: no correction
+    (W / "he2.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_html.py", "he2.json", "he-deck2")
+    out = sh(S / "check.py", "deck", "he-deck2/index.html", ok=(1,))
+    assert "no glyph" in out, out
+
+
+@test("state.py: reopen, no slides, declined document, aliases")
+def _():
+    st = lambda *a, ok=(0,): sh(S / "state.py", *a, "--dir", "st2", ok=ok)
+    (W / "st2").mkdir(exist_ok=True)
+    st("init", "--force")
+    for k in ("source", "intake", "outline"):
+        st("approve", k)
+    st("approve", "document", "--skip", "--note", "slides only")
+    assert "now: style" in st("approve", "slides?")
+    st("approve", "style")
+    assert "reopened outline, document, slides_decision, style" in st("reopen", "outline")
+    st("approve", "outline"); st("approve", "document")
+    assert "now: handoff" in st("approve", "slides_decision", "--no")
+
+
 @test("equations, code, scatter, pie: HTML QA, PowerPoint fit, Word", has_browser)
 def _():
     import mathrender as M
@@ -452,7 +554,8 @@ def _():
     (W / "doc-stem.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     sh(S / "build_docx.py", "doc-stem.json", "doc-stem.docx")
     xml = zipfile.ZipFile(W / "doc-stem.docx").read("word/document.xml").decode("utf-8")
-    assert 'descr="E = mc^2"' in xml and "Consolas" in xml
+    assert 'descr="E = mc^2"' in xml and "IBM Plex Mono" in xml
+    assert "IBM Plex Mono" in (W / "deck-stem" / "fonts.css").read_text(encoding="utf-8")   # code face bundled
 
 
 @test("reveal + group talk: HTML steps, PowerPoint clicks, rehearsal shares", has_browser)

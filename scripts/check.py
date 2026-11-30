@@ -27,10 +27,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from fa_normalize import WET_NOUNS, verbatim  # noqa: E402
 
 AR = "؀-ۿ"
 ARABIC_RE = re.compile(r"[؀-ۿ]")
-FALLBACK_FONTS = ("Arial", "Times", "Helvetica", "Tahoma", "Calibri", "Cambria", "DejaVu", "Liberation", "Courier")
 CONTENT_LAYOUTS = {"points", "stats", "stat", "table", "tbl", "image", "figure", "diagram", "steps", "compare", "versus",
                    "equation"}
 MAX_WORDS = 70
@@ -63,7 +63,10 @@ RULES = [
     (re.compile(r"[يى]"), "error", "Arabic yeh (ي/ى) in Persian text → ی", "ی"),
     (re.compile(r"ك"), "error", "Arabic kaf (ك) in Persian text → ک", "ک"),
     (re.compile(rf"(?<![{AR}‌])(ن?می) (?=[{AR}])"), "warn", "missing ZWNJ after «می»/«نمی» (می‌شود)", r"\1‌"),
-    (re.compile(rf"(?<=[{AR}]) (ها|های|هایی|ترین|تر)(?=[\s،؛.؟!»)]|$)"), "warn", "missing ZWNJ before «ها/تر/ترین» (سازمان‌ها)", r"‌\1"),
+    (re.compile(rf"(?<=[{AR}]) (ها|های|هایی|ترین)(?=[\s،؛.؟!»)]|$)"), "warn", "missing ZWNJ before «ها/ترین» (سازمان‌ها)", r"‌\1"),
+    # «تر» is also "wet" (چشم تر): skip the nouns it usually follows in that sense
+    (re.compile(rf"([{AR}]+) تر(?=[\s،؛.؟!»)]|$)"), "warn", "missing ZWNJ before «تر» (بزرگ‌تر)",
+     lambda m: m.group(0) if m.group(1) in WET_NOUNS else m.group(1) + "‌تر"),
     (re.compile(rf"(?<=[{AR}]),(?=\s*[{AR}])"), "warn", "Latin comma between Persian words → ،", "،"),
     (re.compile(rf"(?<=[{AR}])\s*\?"), "warn", "Latin question mark after Persian → ؟", "؟"),
     (re.compile(rf"(?<=[{AR}]);"), "warn", "Latin semicolon after Persian → ؛", "؛"),
@@ -82,8 +85,9 @@ def hygiene(text, where, rep, fix=False, lang=None):
     for rx, sev, msg, sub in RULES:
         if rx.pattern in ("[يى]", "ك") and not is_fa:
             continue
-        if rx.search(text):
-            rep.add(sev, where, f"{msg}: «{rx.search(text).group(0).strip() or '…'}» in «{text[:50]}»")
+        hits = [m for m in rx.finditer(text) if not (callable(sub) and sub(m) == m.group(0))]
+        if hits:
+            rep.add(sev, where, f"{msg}: «{hits[0].group(0).strip() or '…'}» in «{text[:50]}»")
             if fix and sub is not None:
                 text = rx.sub(sub, text)
     if re.search(rf"[{AR}]\s?[0-9]|[0-9]\s?[{AR}]", text):
@@ -94,11 +98,11 @@ def hygiene(text, where, rep, fix=False, lang=None):
 def walk_strings(obj, path, fn):
     """apply fn(text, path) to every string in a JSON tree, returning the new tree"""
     if isinstance(obj, str):
-        return fn(obj, path)
+        return obj if verbatim(None, obj) else fn(obj, path)
     if isinstance(obj, list):
         return [walk_strings(v, f"{path}[{i}]", fn) for i, v in enumerate(obj)]
     if isinstance(obj, dict):
-        return {k: (v if k in ("layout", "type", "kind", "path", "logo", "theme", "lang") else walk_strings(v, f"{path}.{k}", fn))
+        return {k: (v if verbatim(k, v if isinstance(v, str) else None) else walk_strings(v, f"{path}.{k}", fn))
                 for k, v in obj.items()}
     return obj
 
@@ -233,6 +237,7 @@ def check_deck(index):
                 rep.add("warn", f"slides {i - 1}–{i + 1}", f"three '{layouts[i]}' slides in a row")
     # text hygiene straight from the HTML
     text = html_path.read_text(encoding="utf-8")
+    check_glyphs(html_path, re.sub(r"<script.*?</script>|<style.*?</style>", " ", text, flags=re.S), rep)
     lm = re.search(r'<html lang="([^"]+)"', text)
     lang = lm.group(1) if lm else None
     text = re.sub(r"<script.*?</script>|<style.*?</style>|<svg.*?</svg>", " ", text, flags=re.S)
@@ -242,6 +247,44 @@ def check_deck(index):
         for line in [l.strip() for l in plain.splitlines() if l.strip()]:
             hygiene(line, f"slide {i}", rep, lang=lang)
     return rep.show()
+
+
+def check_glyphs(html_path, text, rep):
+    """every character on the slides must exist in a font the deck ships (fonts.css); anything else is drawn
+    by a system fallback font, which no measurement in the browser can see"""
+    css = html_path.parent / "fonts.css"
+    if not css.exists():
+        rep.add("warn", "fonts", "no fonts.css next to the deck: glyph coverage not checked")
+        return
+    try:
+        from fontTools.ttLib import TTFont
+    except ImportError:
+        return
+    cmaps = []
+    for url in re.findall(r'url\("?([^")]+)"?\)', css.read_text(encoding="utf-8")):
+        f = (css.parent / url).resolve()
+        if f.exists():
+            try:
+                cmaps.append(set(TTFont(f).getBestCmap() or {}))
+            except Exception as e:  # a broken font file is itself a finding
+                rep.add("error", "fonts", f"can't read {f.name}: {e}")
+    if not cmaps:
+        rep.add("warn", "fonts", "fonts.css names no readable font files: glyph coverage not checked")
+        return
+    covered = set().union(*cmaps)
+    ignore = set(range(0x00, 0x21)) | {0xA0, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2066, 0x2067, 0x2068, 0x2069,
+                                       0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0xFEFF, 0xFE0F}
+    missing = {}
+    for i, sec in enumerate(re.findall(r"<section.*?</section>", text, re.S), 1):
+        import html as H
+        plain = H.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<pre.*?</pre>", " ", sec, flags=re.S)))
+        for ch in plain:
+            if ord(ch) not in ignore and ord(ch) not in covered:
+                missing.setdefault(ch, i)
+    if missing:
+        sample = " ".join(f"«{c}» U+{ord(c):04X} (slide {n})" for c, n in list(missing.items())[:8])
+        rep.add("error", "fonts", f"{len(missing)} character(s) have no glyph in the deck's fonts, so a system font "
+                                  f"draws them: {sample}. Use a font pair for this script (fonts.py list), or remove them")
 
 
 # ---------- pdf ----------
@@ -269,9 +312,13 @@ def check_pdf(path):
             if b[4].strip() and (b[3] > h * 0.985 or b[2] > w * 0.99 or b[0] < w * 0.01):
                 rep.add("warn", f"page {i}", f"text touches the page edge: «{b[4].strip()[:40]}»")
                 break
-    bad = sorted(f for f in visible if f.startswith(FALLBACK_FONTS) and "Symbol" not in f)
+    fcat = json.loads((HERE.parent / "references" / "fonts.json").read_text(encoding="utf-8"))
+    known = {re.sub(r"[^a-z0-9]", "", f.lower()) for f in fcat["families"]}
+    bad = sorted(f for f in visible if not any(re.sub(r"[^a-z0-9]", "", f.lower()).startswith(k) for k in known)
+                 and "Symbol" not in f)
     if bad:
-        rep.add("warn", "fonts", f"fallback fonts in the PDF: {', '.join(bad)} (missing font or unembedded run)")
+        rep.add("warn", "fonts", f"fonts outside the skill's catalog in the PDF: {', '.join(bad)} (a system fallback "
+                                 "for missing glyphs, an unembedded run, or a template font: check those pages)")
     cat = doc.pdf_catalog()
     if "true" not in (doc.xref_get_key(cat, "MarkInfo")[1] or ""):
         rep.add("warn", "accessibility", "PDF is not tagged (no reading order / alt text); see accessible.py for a tagged export")
@@ -288,7 +335,8 @@ def check_pdf(path):
 
 # ---------- source fidelity ----------
 QUOTE_RE = re.compile(r"«([^»]{8,})»|“([^”]{8,})”|\"([^\"]{8,})\"")
-PAGE_RE = re.compile(r"(?:ص|صفحه|صفحات|صص|pp?\.|pages?)\s*([0-9۰-۹٠-٩]+)(?:\s*[-–—]\s*([0-9۰-۹٠-٩]+))?", re.I)
+PAGE_RE = re.compile(r"(?<![\w؀-ۿ])(?:صفحات|صفحه|صص|ص|pp?\.|pages?)\.?\s*([0-9۰-۹٠-٩]+)"
+                     r"(?:\s*[-–—]\s*([0-9۰-۹٠-٩]+))?", re.I)
 NUM_RE = re.compile(r"[0-9۰-۹٠-٩]+(?:[.,٫/][0-9۰-۹٠-٩]+)*\s*[%٪]?")
 SKIP_KEYS = {"cite", "number", "min", "nav", "layout", "path", "alt", "kind", "highlight", "key", "theme",
              "logo", "template", "lang", "font_pair", "duration_min", "presenter", "reveal", "tex", "code", "where"}
@@ -310,10 +358,14 @@ def tokens(t):
 
 def load_source(spec_path, given):
     base = Path(spec_path).resolve().parent
-    if given and "," in given:                       # several approved sources: --source a.txt,b.txt
-        return json.loads(Path(spec_path).read_text(encoding="utf-8")), [Path(g) for g in given.split(",") if Path(g).exists()]
-    cands = [given] if given else []
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
+    if given:                                        # one path, or several approved sources: --source a.txt,b.txt
+        paths = [Path(g.strip()) for g in given.split(",") if g.strip()]
+        missing = [str(g) for g in paths if not g.exists()]
+        if missing:
+            raise SystemExit(f"source text not found: {', '.join(missing)} (nothing was checked)")
+        return spec, paths
+    cands = []
     if spec.get("source_text"):
         cands.append(base / spec["source_text"])
     for d in (base, base.parent):
@@ -359,20 +411,37 @@ def check_source(spec_path, given=None):
     numbers_in_source |= {n.replace(",", "") for n in numbers_in_source}
     src_arabic = sum(len(ARABIC_RE.findall(b)) for b in bodies) > sum(len(re.findall(r"[A-Za-z]", b)) for b in bodies)
 
+    joined = {pg: "".join(toks) for pg, toks in pages.items()}
+
     def find(quote_tokens):
-        """best fraction of the quote's words found in order inside one page, and that page"""
-        best, where = 0.0, None
+        """best fraction of the quote's words found in order inside one page, that page, and the
+        quote's words that are not in the matched stretch of the source at all (inserted or changed words)"""
+        best, where, extra = 0.0, None, []
         for pg, toks in pages.items():
             if not toks:
                 continue
             sm = SequenceMatcher(None, quote_tokens, toks, autojunk=False)
-            got = sum(b.size for b in sm.get_matching_blocks()) / max(1, len(quote_tokens))
+            blocks = [b for b in sm.get_matching_blocks() if b.size]
+            got = sum(b.size for b in blocks) / max(1, len(quote_tokens))
             if got > best:
+                matched = {b.a + k for b in blocks for k in range(b.size)}
+                lo = blocks[0].b if blocks else 0
+                hi = blocks[-1].b + blocks[-1].size if blocks else 0
+                window = set(toks[lo:hi])
                 best, where = got, pg
-        return best, where
+                extra = [quote_tokens[i] for i in range(len(quote_tokens)) if i not in matched and quote_tokens[i] not in window]
+        return best, where, extra
+
+    def verbatim_on(segments):
+        """every segment of the quote (split at an ellipsis) appears word for word on one page"""
+        for pg, j in joined.items():
+            if all("".join(tokens(seg)) in j for seg in segments if tokens(seg)):
+                return pg
+        return None
 
     units = spec.get("slides") or spec.get("blocks") or []
     checked_q = checked_n = 0
+    noted_pageless = False
     for i, u in enumerate(units, 1):
         lay = u.get("layout") or u.get("type")
         where = f"{'slide' if 'slides' in spec else 'block'} {i}"
@@ -388,6 +457,13 @@ def check_source(spec_path, given=None):
         if cited and known and not cited & known:
             rep.add("error", where, f"cites page {', '.join(map(str, sorted(cited)))}, which is outside the extracted "
                                     f"pages {min(known)}–{max(known)}")
+        elif cited and not known and not noted_pageless:
+            noted_pageless = True
+            rep.add("info", "source", "the source text has no page numbers (a Word, text or web source), so page "
+                                      "citations can't be checked against it")
+        elif cited and known and cited - known:
+            rep.add("warn", where, f"cites pages {min(cited)}–{max(cited)}, partly outside the extracted pages "
+                                   f"{min(known)}–{max(known)}")
         quotes, texts = [], []
 
         def collect(obj, key=None):
@@ -415,11 +491,18 @@ def check_source(spec_path, given=None):
                 rep.add("warn", where, f"quotation in another language than the source: «{q[:50]}». A translated quote "
                                        "can't be checked word for word: mark it as a translation and give the original in the notes")
                 continue
-            score, pg = find(qt)
-            if score < 0.8:
-                rep.add("error", where, f"quotation not found in the source ({score:.0%} of its words match): «{q[:60]}». "
-                                        "Quote only what the extracted pages say, word for word")
-            elif cited and pg and pg not in cited and len(pages) > 1:
+            pg = verbatim_on(re.split(r"…|\.\.\.|\[\s*…?\s*\]", q))
+            if pg is None:
+                score, pg, extra = find(qt)
+                if score < 0.8 or extra:
+                    why = (f"these words are not in the source passage: {', '.join(dict.fromkeys(extra))}" if extra and score >= 0.8
+                           else f"{score:.0%} of its words match")
+                    rep.add("error", where, f"quotation not found in the source ({why}): «{q[:60]}». "
+                                            "Quote only what the extracted pages say, word for word")
+                    continue
+                rep.add("warn", where, f"quotation differs from the source (words left out or reordered): «{q[:60]}». "
+                                       "Copy it exactly, and mark each omission with …")
+            if cited and pg is not None and pg not in cited and len(pages) > 1:
                 rep.add("warn", where, f"quotation is on page {pg}, but the slide cites {', '.join(map(str, sorted(cited)))}")
         for t in texts:
             for n in NUM_RE.findall(t):

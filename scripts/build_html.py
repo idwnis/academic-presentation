@@ -37,6 +37,7 @@ import styles as S    # noqa: E402
 DECK = HERE.parent / "assets" / "html-deck"
 RTL = D.RTL
 ARABIC = re.compile(r"[؀-ۿ]")
+RTL_SCRIPT = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")  # Hebrew + Arabic script: direction
 DEFAULT_LABELS = {
     "fa": {"slide": "اسلاید", "prev": "قبلی", "next": "بعدی", "nav": "پیمایش اسلایدها",
            "hint": "← → یا کشیدن · F تمام‌صفحه · N یادداشت · P نمای ارائه‌دهنده", "presenter": "ارائه‌دهنده", "notes": "یادداشت"},
@@ -63,7 +64,7 @@ class HtmlDeck:
         s = str(s or "")
         if ARABIC.search(s):
             s = self.ctx.n(s) if self.primary in D.NATIVE else s
-        if self.rtl and ARABIC.search(s):   # isolate Latin runs inside RTL text (before escaping, so entities stay whole)
+        if self.rtl and RTL_SCRIPT.search(s):   # isolate Latin runs inside RTL text (before escaping, so entities stay whole)
             parts = re.split(r"([A-Za-z][A-Za-z0-9 .,&;:'()/-]*[A-Za-z0-9.)]|[A-Za-z])", s)
             s = "".join(f"<bdi>{html.escape(p)}</bdi>" if i % 2 else html.escape(p) for i, p in enumerate(parts))
         else:
@@ -113,8 +114,9 @@ class HtmlDeck:
             (self.out / "theme.css").write_text(S.theme_css(th), encoding="utf-8")
         else:
             shutil.copy2(DECK / "theme.css", self.out / "theme.css")
-        pair = self.spec.get("font_pair", 1)
-        F.cmd_css(argparse.Namespace(quiet=True, pair=pair, dest=str(self.out / "fonts"), out=str(self.out / "fonts.css")))
+        pair = F.resolve_pair(self.spec)
+        F.cmd_css(argparse.Namespace(quiet=True, pair=pair, dest=str(self.out / "fonts"), out=str(self.out / "fonts.css"),
+                                     mono=F.spec_has_code(self.spec)))
         self.logo = self.asset(self.spec.get("logo"))
 
     # ---------- pieces ----------

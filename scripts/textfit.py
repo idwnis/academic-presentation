@@ -27,6 +27,7 @@ CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "academ
 BUNDLED = {"inter": SKILL / "assets/fonts/Inter/Inter-variable.ttf",
            "vazirmatn": SKILL / "assets/fonts/Vazirmatn/Vazirmatn-variable.ttf"}
 ARABIC = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
+SECOND = re.compile(r"[\u0590-\u05FFיִ-ﭏ؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")  # set in the pair's second (non-Latin) family
 RIGHT_JOINING = set("اآأإٱدذرزژوؤۀةۃۄۅۆۇۈۉۊۋۏ")
 NON_JOINING = set(" ‌،؛؟«».:!()[]-–—/\n\t0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩")
 SAFETY = 1.04            # widths: PowerPoint's own kerning and justification differ a little; err long
@@ -98,7 +99,7 @@ class Fit:
         self.arabic = Face(str(font_file(arabic) or BUNDLED["vazirmatn"]))
 
     def face(self, word):
-        return self.arabic if ARABIC.search(word) else self.latin
+        return self.arabic if SECOND.search(word) else self.latin
 
     def lines(self, text, size_pt, width_pt, bold=False):
         """wrapped lines of one paragraph, each as (text, uses_arabic_font)"""
@@ -120,7 +121,7 @@ class Fit:
                 cur, cur_w = [], 0.0
         if cur or not out:
             out.append(cur)
-        return [(" ".join(l), any(ARABIC.search(x) for x in l)) for l in out]
+        return [(" ".join(l), any(SECOND.search(x) for x in l)) for l in out]
 
     def height(self, paragraphs, size_pt, width_pt, line=1.0, after_pt=0, bold=False):
         """total height in pt of a list of paragraphs (or one string)"""

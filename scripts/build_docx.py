@@ -43,6 +43,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fonts as F  # noqa: E402
+
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
@@ -54,6 +57,7 @@ RTL_LANGS = {"fa", "ar", "he", "ur", "ps", "ckb", "ug", "yi", "dv", "sd", "ku-ar
 BIDI_TAG = {"fa": "fa-IR", "ar": "ar-SA", "he": "he-IL", "ur": "ur-PK", "ps": "ps-AF"}
 NATIVE_DIGITS = {"fa": "۰۱۲۳۴۵۶۷۸۹", "ur": "۰۱۲۳۴۵۶۷۸۹", "ps": "۰۱۲۳۴۵۶۷۸۹", "ar": "٠١٢٣٤٥٦٧٨٩"}
 ARABIC_SCRIPT = re.compile(r"[؀-ۿ]")
+RTL_SCRIPT = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")  # Hebrew + Arabic script: direction
 
 DEFAULT_THEME = {"room": "#132A40", "paper": "#FFFFFF", "raised": "#F1F4F7", "ink": "#19324D", "ink2": "#3E5468",
                  "ink3": "#5C6B79", "accent": "#2A9D8F", "accentInk": "#1F7A6F", "panel": "#19324D",
@@ -63,7 +67,7 @@ DEFAULT_THEME = {"room": "#132A40", "paper": "#FFFFFF", "raised": "#F1F4F7", "in
 def resolve_fonts(spec):
     """(latin, arabic) for body and for headings, from font_pair or explicit fonts."""
     cat = json.loads((Path(__file__).resolve().parent.parent / "references" / "fonts.json").read_text(encoding="utf-8"))
-    pair = next((p for p in cat["pairs"] if p["id"] == int(spec.get("font_pair", 1))), cat["pairs"][0])
+    pair = next((p for p in cat["pairs"] if p["id"] == int(F.resolve_pair(spec))), cat["pairs"][0])
     f = spec.get("fonts", {})
     latin = f.get("latin", f.get("body", pair["en"]))
     arabic = f.get("arabic", f.get("body", pair.get("fa_body", pair["fa"])))
@@ -588,7 +592,7 @@ class Builder:
 
     def code(self, b):
         """{"type": "code", "code": "…", "caption": "…"}: monospace, left to right even in RTL documents"""
-        mono = (self.spec.get("mono_font", "Consolas"),) * 2
+        mono = (self.spec.get("mono_font", F.CATALOG.get("mono", "Courier New")),) * 2
         tbl = self.new_table(1, 1)
         self.borders(tbl, self.t["line"], outer=True)
         self.cell_margins(tbl, top=120, side=160)
@@ -616,7 +620,7 @@ class Builder:
         png = self.base / ".diagrams" / f"doc-{abs(hash(json.dumps(b['diagram'], ensure_ascii=False))) % 10**8}.png"
         # 900 css px across 16 cm puts 22px node titles at ~11pt, the body size
         W = 900
-        render_png(b["diagram"], png, self.lang, self.t, self.spec.get("font_pair", 1), W, b.get("height", 480), crop=True)
+        render_png(b["diagram"], png, self.lang, self.t, F.resolve_pair(self.spec), W, b.get("height", 480), crop=True)
         from PIL import Image
         px_w = Image.open(png).width / 2          # rendered at 2×
         width = b.get("width_cm") or min(16.0, 16.0 * px_w / W)
@@ -656,7 +660,7 @@ class Builder:
             p.paragraph_format.space_after = Pt(0)
             r = p.add_run(orig)  # original-language term keeps its own direction
             self.run_fonts(r, self.font, 10.5, self.t["ink3"])
-            if self.rtl and not ARABIC_SCRIPT.search(orig):
+            if self.rtl and not RTL_SCRIPT.search(orig):
                 self.ltr_run(r)
             if self.rtl:
                 self.set_bidi(p)
@@ -666,7 +670,7 @@ class Builder:
     def references(self, items):
         for it in items:
             p = self.doc.add_paragraph()
-            latin = not ARABIC_SCRIPT.search(it)
+            latin = not RTL_SCRIPT.search(it)
             if not latin:
                 self.set_bidi(p)
             pf = p.paragraph_format

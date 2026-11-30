@@ -1,49 +1,39 @@
 {
-  "_about": "Font catalog for scripts/fonts.py. All fonts are SIL OFL 1.1 (free to embed and redistribute). 'google' = github.com/google/fonts/ofl/<dir>; 'raw' = direct file URLs. Variable fonts are instanced to static Regular/Medium/Bold for Word and PowerPoint, and converted to woff2 for HTML decks.",
-  "defaults": {"fa": "Vazirmatn", "ar": "Vazirmatn", "ur": "Vazirmatn", "en": "Inter", "latin": "Inter"},
+  "_about": "Font catalog for scripts/fonts.py. All fonts are SIL OFL 1.1 (free to embed and redistribute). 'google' = github.com/google/fonts/blob/<google_commit>/ofl/<path> (pinned); 'raw' = direct file URLs pinned to a tag or commit. 'sha256' is checked after every download, so a changed or broken file is never used. Variable fonts are instanced to static Regular/Bold for Word and PowerPoint, and converted to woff2 for HTML decks. 'mono' is the code-block face.",
+  "google_commit": "5026800714d07231937d92eb4cceabf06e05d74e",
+  "mono": "IBM Plex Mono",
+  "defaults": {"fa": "Vazirmatn", "ar": "Vazirmatn", "ur": "Vazirmatn", "he": "Noto Sans Hebrew", "yi": "Noto Sans Hebrew", "en": "Inter", "latin": "Inter"},
+  "lang_pairs": {"_about": "Default pair per presentation language when the spec names none. Unlisted → 1.", "he": 11, "yi": 11},
   "families": {
-    "Inter":             {"script": "latin",   "google": "inter/Inter[opsz,wght].ttf"},
-    "Manrope":           {"script": "latin",   "google": "manrope/Manrope[wght].ttf"},
-    "IBM Plex Sans":     {"script": "latin",   "google": "ibmplexsans/IBMPlexSans[wdth,wght].ttf"},
-    "DM Sans":           {"script": "latin",   "google": "dmsans/DMSans[opsz,wght].ttf"},
-    "Plus Jakarta Sans": {"script": "latin",   "google": "plusjakartasans/PlusJakartaSans[wght].ttf"},
-    "Source Sans 3":     {"script": "latin",   "google": "sourcesans3/SourceSans3[wght].ttf"},
-    "Space Grotesk":     {"script": "latin",   "google": "spacegrotesk/SpaceGrotesk[wght].ttf"},
-    "Playfair Display":  {"script": "latin",   "google": "playfairdisplay/PlayfairDisplay[wght].ttf", "serif": true},
-    "Vazirmatn":         {"script": "arabic",  "google": "vazirmatn/Vazirmatn[wght].ttf"},
-    "Estedad":           {"script": "arabic",  "google": "estedad/Estedad[wght].ttf"},
-    "Lalezar":           {"script": "arabic",  "google": "lalezar/Lalezar-Regular.ttf", "display_only": true},
-    "Shabnam":           {"script": "arabic",  "raw": {
-                            "400": "https://raw.githubusercontent.com/rastikerdar/shabnam-font/v5.0.1/dist/Shabnam.ttf",
-                            "500": "https://raw.githubusercontent.com/rastikerdar/shabnam-font/v5.0.1/dist/Shabnam-Medium.ttf",
-                            "700": "https://raw.githubusercontent.com/rastikerdar/shabnam-font/v5.0.1/dist/Shabnam-Bold.ttf"}},
-    "Parastoo":          {"script": "arabic",  "serif": true, "raw": {
-                            "400": "https://raw.githubusercontent.com/rastikerdar/parastoo-font/v2.0.1/dist/Parastoo.ttf",
-                            "700": "https://raw.githubusercontent.com/rastikerdar/parastoo-font/v2.0.1/dist/Parastoo-Bold.ttf"}},
-    "Vazirmatn Soft":    {"script": "arabic",  "fallback": "Vazirmatn",
-                          "note": "community remake of Vazirmatn (github.com/truthofmatthew/vazirmatn-soft, first released Nov 2026); fall back to Vazirmatn if the download fails",
-                          "raw": {
-                            "400": "https://raw.githubusercontent.com/truthofmatthew/vazirmatn-soft/main/fonts/ttf/VazirmatnSoft-Regular.ttf",
-                            "500": "https://raw.githubusercontent.com/truthofmatthew/vazirmatn-soft/main/fonts/ttf/VazirmatnSoft-Medium.ttf",
-                            "700": "https://raw.githubusercontent.com/truthofmatthew/vazirmatn-soft/main/fonts/ttf/VazirmatnSoft-Bold.ttf"}}
+    "Inter": {"script": "latin", "google": "inter/Inter[opsz,wght].ttf", "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031"},
+    "Manrope": {"script": "latin", "google": "manrope/Manrope[wght].ttf", "sha256": "3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6"},
+    "IBM Plex Sans": {"script": "latin", "google": "ibmplexsans/IBMPlexSans[wdth,wght].ttf", "sha256": "3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3"},
+    "DM Sans": {"script": "latin", "google": "dmsans/DMSans[opsz,wght].ttf", "sha256": "8cd08d97e89c24d0aa92edd2f0f4c8ee6195eee9b7c9f154865a58b02f0c1c0d"},
+    "Plus Jakarta Sans": {"script": "latin", "google": "plusjakartasans/PlusJakartaSans[wght].ttf", "sha256": "89b3fb38aa0d275d7a731d0d817a4f1622b316b4d7fbdedcf02ee9099ff68bc8"},
+    "Source Sans 3": {"script": "latin", "google": "sourcesans3/SourceSans3[wght].ttf", "sha256": "042fe2cc0b933e328410d7acbd0aa6a1873dca5aef81875f4bc214b08825c7b9"},
+    "Space Grotesk": {"script": "latin", "google": "spacegrotesk/SpaceGrotesk[wght].ttf", "sha256": "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72"},
+    "Playfair Display": {"script": "latin", "google": "playfairdisplay/PlayfairDisplay[wght].ttf", "serif": true, "sha256": "c40f2293766a503bc70cce9e512ef844a4ccb7cbcde792fe2ea31d191917d8d6"},
+    "Vazirmatn": {"script": "arabic", "google": "vazirmatn/Vazirmatn[wght].ttf", "sha256": "696249a2c74b39ffdef55de4df2809c5b639d3ff80d618d8160a095d2fd49dca"},
+    "Noto Sans Hebrew": {"script": "hebrew", "google": "notosanshebrew/NotoSansHebrew[wdth,wght].ttf", "sha256": "7ef36a2c3593758cdb622e1bdef4f84523e92fbc3ccc667438dd80ff54c2de88"},
+    "Estedad": {"script": "arabic", "google": "estedad/Estedad[wght].ttf", "sha256": "6e745beeeb0cae5eea7f38d3132597089548a622d87997b58944e5b1edfec5a1"},
+    "Lalezar": {"script": "arabic", "google": "lalezar/Lalezar-Regular.ttf", "display_only": true, "sha256": "7b80807bc831f141de0f7dcf6816412bf0c548968d548c5156ca388733390ea9"},
+    "Shabnam": {"script": "arabic", "raw": {"400": "https://raw.githubusercontent.com/rastikerdar/shabnam-font/v5.0.1/dist/Shabnam.ttf", "500": "https://raw.githubusercontent.com/rastikerdar/shabnam-font/v5.0.1/dist/Shabnam-Medium.ttf", "700": "https://raw.githubusercontent.com/rastikerdar/shabnam-font/v5.0.1/dist/Shabnam-Bold.ttf"}, "sha256": {"400": "7c14586fe687065babbf04a9815a5fc607fcd01bf356a53c988b644f2f2654ad", "500": "90bbe2721476fdb35f228339ba77cd076e38d8409b022ec35b3b6e15325d5680", "700": "4e7320e31b4654e4a48ffc52e09487cd4ac026169be49badcbd6093e375b3ac5"}},
+    "Parastoo": {"script": "arabic", "serif": true, "raw": {"400": "https://raw.githubusercontent.com/rastikerdar/parastoo-font/v2.0.1/dist/Parastoo.ttf", "700": "https://raw.githubusercontent.com/rastikerdar/parastoo-font/v2.0.1/dist/Parastoo-Bold.ttf"}, "sha256": {"400": "0c9ce97e06cf20716c2413d0be6c8f9e5e01734df5d3f08f6e3294d8a691877d", "700": "25f5eb2039739759a1666ce1a7a1b5dd3f08e6be5b9114f453b52e35aa08b104"}},
+    "Vazirmatn Soft": {"script": "arabic", "fallback": "Vazirmatn", "note": "community remake of Vazirmatn (github.com/truthofmatthew/vazirmatn-soft, first released Nov 2026), pinned to commit 6f940013e9; fall back to Vazirmatn if the download fails", "raw": {"400": "https://raw.githubusercontent.com/truthofmatthew/vazirmatn-soft/6f940013e9a57f21217a95ef1308b1199bd5c9d9/fonts/ttf/VazirmatnSoft-Regular.ttf", "500": "https://raw.githubusercontent.com/truthofmatthew/vazirmatn-soft/6f940013e9a57f21217a95ef1308b1199bd5c9d9/fonts/ttf/VazirmatnSoft-Medium.ttf", "700": "https://raw.githubusercontent.com/truthofmatthew/vazirmatn-soft/6f940013e9a57f21217a95ef1308b1199bd5c9d9/fonts/ttf/VazirmatnSoft-Bold.ttf"}, "sha256": {"400": "c45148c1eff48b4ad001ebb36cc955e7211a29eff771a0c902ec01add83f3da8", "500": "a3e3c064ade5372379041b722626d232fa06d88398d398567123293afcf19cc6", "700": "dcbe1521db49215fe4c12506363bfb077bf1344861a74c5a804285b0950904be"}},
+    "IBM Plex Mono": {"script": "latin", "google": "ibmplexmono/IBMPlexMono-Regular.ttf", "mono": true, "sha256": "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46"}
   },
   "pairs": [
-    {"id": 1,  "en": "Inter",             "fa": "Vazirmatn",      "feel": "Clean, neutral, consistent",              "best_for": "Best all-round choice (default)"},
-    {"id": 2,  "en": "Manrope",           "fa": "Estedad",        "feel": "Premium, geometric, modern",              "best_for": "Minimalist and editorial"},
-    {"id": 3,  "en": "IBM Plex Sans",     "fa": "Vazirmatn",      "feel": "Technical, precise, analytical",          "best_for": "Engineering and research"},
-    {"id": 4,  "en": "DM Sans",           "fa": "Shabnam",        "feel": "Friendly, approachable",                  "best_for": "Educational and business"},
-    {"id": 5,  "en": "Plus Jakarta Sans", "fa": "Estedad",        "feel": "Contemporary, polished",                  "best_for": "Branding and portfolios"},
-    {"id": 6,  "en": "Source Sans 3",     "fa": "Vazirmatn",      "feel": "Highly readable, practical",              "best_for": "Text-heavy presentations"},
-    {"id": 7,  "en": "Space Grotesk",     "fa": "Estedad",        "feel": "Distinctive, experimental",               "best_for": "Technology and creative work"},
-    {"id": 8,  "en": "Playfair Display",  "fa": "Parastoo",       "feel": "Literary, editorial",                     "best_for": "Cultural and storytelling decks"},
-    {"id": 9,  "en": "Inter",             "fa": "Vazirmatn Soft", "feel": "Minimal, softer, approachable",           "best_for": "Modern digital-style slides"},
-    {"id": 10, "en": "Inter",             "fa": "Lalezar",        "feel": "Neutral body with bold Persian headlines", "best_for": "Campaigns and expressive covers", "fa_role": "display", "fa_body": "Vazirmatn"}
+    {"id": 1, "en": "Inter", "fa": "Vazirmatn", "feel": "Clean, neutral, consistent", "best_for": "Best all-round choice (default)"},
+    {"id": 2, "en": "Manrope", "fa": "Estedad", "feel": "Premium, geometric, modern", "best_for": "Minimalist and editorial"},
+    {"id": 3, "en": "IBM Plex Sans", "fa": "Vazirmatn", "feel": "Technical, precise, analytical", "best_for": "Engineering and research"},
+    {"id": 4, "en": "DM Sans", "fa": "Shabnam", "feel": "Friendly, approachable", "best_for": "Educational and business"},
+    {"id": 5, "en": "Plus Jakarta Sans", "fa": "Estedad", "feel": "Contemporary, polished", "best_for": "Branding and portfolios"},
+    {"id": 6, "en": "Source Sans 3", "fa": "Vazirmatn", "feel": "Highly readable, practical", "best_for": "Text-heavy presentations"},
+    {"id": 7, "en": "Space Grotesk", "fa": "Estedad", "feel": "Distinctive, experimental", "best_for": "Technology and creative work"},
+    {"id": 8, "en": "Playfair Display", "fa": "Parastoo", "feel": "Literary, editorial", "best_for": "Cultural and storytelling decks"},
+    {"id": 9, "en": "Inter", "fa": "Vazirmatn Soft", "feel": "Minimal, softer, approachable", "best_for": "Modern digital-style slides"},
+    {"id": 10, "en": "Inter", "fa": "Lalezar", "feel": "Neutral body with bold Persian headlines", "best_for": "Campaigns and expressive covers", "fa_role": "display", "fa_body": "Vazirmatn"},
+    {"id": 11, "en": "Inter", "fa": "Noto Sans Hebrew", "feel": "Clean, neutral (Hebrew and Yiddish)", "best_for": "Default for Hebrew-script talks", "script": "hebrew"}
   ],
-  "style_hints": {
-    "_about": "Which pair to propose with a style (styles.json id → pair id). Anything unlisted → pair 1.",
-    "7": 8, "44": 8, "55": 8, "47": 2, "11": 2, "46": 2, "49": 2, "48": 8,
-    "17": 7, "22": 7, "24": 3, "29": 3, "63": 3, "78": 3, "77": 3,
-    "61": 4, "64": 4, "69": 4, "70": 4, "54": 9, "16": 9, "27": 9,
-    "31": 10, "36": 10, "39": 10, "45": 10, "59": 5, "60": 5, "15": 6, "14": 6, "68": 6
-  }
+  "style_hints": {"_about": "Which pair to propose with a style (styles.json id → pair id). Anything unlisted → pair 1.", "7": 8, "44": 8, "55": 8, "47": 2, "11": 2, "46": 2, "49": 2, "48": 8, "17": 7, "22": 7, "24": 3, "29": 3, "63": 3, "78": 3, "77": 3, "61": 4, "64": 4, "69": 4, "70": 4, "54": 9, "16": 9, "27": 9, "31": 10, "36": 10, "39": 10, "45": 10, "59": 5, "60": 5, "15": 6, "68": 6}
 }

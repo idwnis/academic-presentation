@@ -33,7 +33,11 @@ for mod, pkg in (("fitz", "pymupdf"), ("docx", "python-docx"), ("pptx", "python-
 if missing:
     print(f"    all at once: pip install {' '.join(missing)}")
 
-print("PDF export")
+print("PDF export (Chrome makes every PDF)")
+from export_slides import browser  # noqa: E402
+b = browser()
+ok(f"browser for every PDF, diagrams and deck QA: {Path(b).name}") if b else bad("no Chrome/Chromium/Edge", "install Chrome or Chromium")
+print("Office (optional: only for Word's or PowerPoint's own PDF, on request)")
 office = False
 if shutil.which("soffice") or shutil.which("libreoffice") or Path("/Applications/LibreOffice.app").exists():
     ok("LibreOffice"); office = True
@@ -44,10 +48,7 @@ if platform.system() == "Darwin":
 if platform.system() == "Windows":
     ok("Windows: Word/PowerPoint used through COM if installed"); office = True
 if not office:
-    bad("no office suite for .docx/.pptx → PDF", "install LibreOffice, or the user exports PDFs by hand")
-from export_slides import browser  # noqa: E402
-b = browser()
-ok(f"browser for HTML → PDF: {Path(b).name}") if b else bad("no Chrome/Chromium/Edge", "install Chrome or Chromium")
+    print("  · none (fine: nothing in the workflow needs it)")
 
 print("OCR (only for scanned sources)")
 if shutil.which("tesseract"):
@@ -68,7 +69,7 @@ try:
     urllib.request.urlopen("https://raw.githubusercontent.com", timeout=5)
     ok("network: other font pairs can be downloaded")
 except Exception:
-    print("  · no network: only the bundled Inter + Vazirmatn pair is available")
+    print("  · no network: only the bundled Inter + Vazirmatn pair is available (no Hebrew pair, no code font)")
 
 # ---------- what works here ----------
 from export_slides import browser as _browser  # noqa: E402
@@ -78,8 +79,9 @@ rows = [
     ("Word document (.docx)", has("docx") and has("fontTools"), "python-docx, fonttools"),
     ("PowerPoint deck (.pptx) + fit check", has("pptx") and has("fontTools"), "python-pptx, fonttools"),
     ("HTML deck (build)", True, ""),
+    ("Document PDF (build_doc_html.py)", chrome, "Chrome/Chromium"),
     ("HTML deck QA (check.py deck), slide PDF, diagram PNGs, handouts", chrome and pdfkit, "Chrome/Chromium + pymupdf"),
-    ("Word/PowerPoint → PDF", office, "LibreOffice or Microsoft Office"),
+    ("Office's own PDF (to_pdf.py, only on request)", office, "LibreOffice or Microsoft Office; optional"),
     ("Equations (mathrender.py)", has("matplotlib"), "pip install matplotlib"),
     ("Source check, citations", True, ""),
 ]
@@ -88,6 +90,5 @@ for name, yes, need in rows:
     print(f"  {'✓' if yes else '✗'} {name}" + ("" if yes else f"  (needs {need})"))
 if not chrome:
     print("  → Without a browser the agent cannot see or measure the HTML deck, and diagrams in Word/PowerPoint can't be"
-          " rendered. Build the files, say so before stage 5, and ask the user to open them and check by eye.")
-if not office:
-    print("  → Without an office suite there are no PDFs of the .docx/.pptx: the user exports them (File → Save as PDF).")
+          " rendered, and there are no PDFs. Build the .docx/.pptx/HTML, say so before stage 5, and ask the user to open"
+          " them, check by eye, and export PDFs themselves.")

@@ -24,6 +24,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fonts as F  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 
 L = {
@@ -126,7 +129,7 @@ def main():
                                                 "a": q.get("a", "")} for q in qs]})
     blocks.append({"type": "h1", "text": t["check"]})
     blocks.append({"type": "bullets", "items": spec.get("rehearsal", {}).get("checklist") or t["checklist"]})
-    doc = {"lang": lang, "font_pair": spec.get("font_pair", 1), "theme": spec.get("theme"),
+    doc = {"lang": lang, "font_pair": F.resolve_pair(spec), "theme": spec.get("theme"),
            "header": f"{t['title']} · {title}",
            "cover": {"kicker": t["title"], "title": title,
                      "subtitle": f"{t['total']}: {mmss(start)}" if start else ""},

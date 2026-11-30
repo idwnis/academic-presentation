@@ -4,7 +4,9 @@
 
 ### Path A: the user supplies the source
 
-Accepted: PDF (text or scanned), DOCX, PPTX, TXT/MD, a URL, or pasted text. Upload behavior differs by environment (see platforms.md); a file in the working folder or a path is enough.
+Accepted: PDF (text or scanned), DOCX, PPTX, TXT/MD, HTML, a URL (the script saves it into `source/` first: say the name and size), or pasted text (save it as `source/pasted.txt`). Upload behavior differs by environment (see platforms.md); a file in the working folder or a path is enough.
+
+Pages: PDFs have them; a DOCX has pages only as Word last laid it out (the script says so), a PPTX has slides, and a TXT has pages only when split by form feeds. A source without pages is extracted whole as "page 0" and `--pages` is not applied (the script warns): agree on the part by section, cite sections, and expect `check.py source` to skip page checks.
 
 1. Identify it: title, author, edition/year, page count. Say it back in one line.
 2. Ask for the range if not given: chapter, section, or pages. Ask whether page numbers are the ones **printed on the pages** or the **PDF viewer's** numbers — books rarely match. `--printed` lets the script detect the offset from printed page numbers.
@@ -12,7 +14,7 @@ Accepted: PDF (text or scanned), DOCX, PPTX, TXT/MD, a URL, or pasted text. Uplo
    ```
    python3 <skill>/scripts/extract_source.py source/book.pdf --pages 11-21 --printed --out source/extract.txt --ocr-lang fas
    ```
-   Read the report on stderr. Scanned pages without OCR → tell the user; if a dedicated OCR skill exists (e.g. `per-ocr` for Persian), suggest it; otherwise tesseract with the right language pack (`fas`, `ara`, `eng`).
+   Read the report on stderr. The OCR language is guessed from the PDF's text pages; for a fully scanned PDF pass `--ocr-lang`. When tesseract lacks the language data, no OCR runs (wrong-language OCR is garbage): tell the user, and if a dedicated OCR skill exists (e.g. `per-ocr` for Persian), suggest it. A warning that printed numbers "don't follow the offset" means plates or a numbering jump inside the range: check those pages' labels.
 4. Spot-check the extract: names, numbers, and whether Persian/Arabic letters came out joined and in the right order (the script already maps presentation forms back to letters and ي/ك → ی/ک for Persian).
 5. Summarize the range in 3–5 lines and ask for approval ⛔.
 6. After approval, extract the figures and tables of the range (`extract_figures.py`, see SKILL.md §1). Keep `source/figures/figures.json`; the document and slides cite from it.

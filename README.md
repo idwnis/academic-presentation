@@ -49,7 +49,7 @@ It works with **Claude Code, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI** 
   - **Keynote**
   - **PDF**
 - **Style suggestions:** 80 presentation design systems (Swiss, Modern Academic, Editorial, Scientific, Consulting, Bauhaus and more) scored for your venue, field and degree. You see previews and choose the style.
-- **Fonts:** 10 English + Persian pairings (Inter + Vazirmatn by default; also Estedad, Shabnam and Lalezar), downloaded and embedded automatically.
+- **Fonts:** 10 English + Persian pairings (Inter + Vazirmatn by default; also Estedad, Shabnam and Lalezar) and an English + Hebrew pair (Inter + Noto Sans Hebrew), downloaded from pinned versions with checksums and embedded automatically.
 - **Visuals made for the talk:** the agent draws SVG illustrations for the cover, section dividers and key slides, in a shared style whose colours come from the chosen theme. Or, if you prefer photos, it searches openly licensed images (Openverse, Wikimedia Commons), shows you a contact sheet, downloads only the ones you pick and credits each one on its slide.
 - **Diagram kit:** cycle, matrix/SWOT, hierarchy, timeline, pyramid, Venn, process, bar, line, scatter (with a trend line) and donut charts, all native vector and direction-aware.
 - **Equations and code:** TeX equations with a symbol legend, typeset without a LaTeX install, and monospace code slides, in HTML, PowerPoint and Word. Both stay left to right in Persian decks.
@@ -152,7 +152,7 @@ Details: [`references/rtl-and-scripts.md`](references/rtl-and-scripts.md).
 
 ```text
 SKILL.md                 the workflow, gates and rules the agent follows
-references/              intake, standards, document, styles (80), fonts (10 pairs), slide design, RTL, diagrams, platforms
+references/              intake, standards, document, styles (80), fonts (11 pairs), slide design, RTL, diagrams, platforms
 scripts/                 27 Python tools: extract, build (docx/pptx/html), check, cite, state, handout, accessibility …
 assets/html-deck/        the direction-aware slide engine, presenter view, impress.js
 assets/doc/              the print stylesheet for the document (A4, RTL/LTR)

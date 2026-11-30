@@ -33,7 +33,7 @@ cover → agenda + objectives → sections following the chapter's logic → one
 - One idea per slide; the slide title states the claim as a sentence ("Formal structure reduces coordination cost"), not a topic label ("Structure").
 - At most ~5 short lines of text per slide; detail goes to speaker notes and the document.
 - Every figure, number, definition and quotation carries its source and page on the slide (small cite line).
-- Readable from the back of the room: in the HTML deck ≥ 20px at 1600×900 for any text, body 24–28px; in Office ≥ 18pt body, ≥ 28pt titles.
+- Readable from the back of the room: in the HTML deck at 1600×900, body 28–34px, everything at least 22px except meta text (source lines, page numbers, credits, axis ticks: 16–20px); `check.py deck` warns under 20px and fails under 16px. In Office ≥ 18pt body, ≥ 28pt titles.
 - Contrast ≥ 4.5:1 for all text (the theme generator checks it).
 - Consistent terminology; first use of a technical term shows the original-language term too (e.g. «بوروکراسی (Bureaucracy)»).
 - Numbers: one format throughout; tabular figures; units stated.

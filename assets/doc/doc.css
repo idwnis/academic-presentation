@@ -90,7 +90,7 @@ figure.eq .eqs { display: flex; flex-direction: column; align-items: center; gap
 figure.eq .eqn { color: var(--ink-3); font-size: 10.5pt; }
 dl.where { display: grid; grid-template-columns: max-content 1fr; gap: 1.5mm 4mm; align-items: center; width: max-content; max-width: 100%; margin: 0 auto 5mm; font-size: 10.5pt; color: var(--ink-2); }
 dl.where dt { direction: ltr; text-align: end; } dl.where dd { margin: 0; }
-pre.code { direction: ltr; text-align: left; background: var(--raised); border-radius: 2mm; padding: 4mm 5mm; margin: 4mm 0; font: 400 9.5pt/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; break-inside: avoid; color: var(--ink); }
+pre.code { direction: ltr; text-align: left; background: var(--raised); border-radius: 2mm; padding: 4mm 5mm; margin: 4mm 0; font: 400 9.5pt/1.55 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; break-inside: avoid; color: var(--ink); }
 figure.illus svg { width: 100%; max-height: 70mm; }
 figure.photo { position: relative; }
 figure.photo img { width: 100%; max-height: 110mm; object-fit: cover; border-radius: 2mm; }

@@ -127,7 +127,7 @@ def main():
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
-        F.cmd_css(argparse.Namespace(quiet=True, pair=spec.get("font_pair", 1), dest=str(td / "fonts"), out=str(td / "fonts.css")))
+        F.cmd_css(argparse.Namespace(quiet=True, pair=F.resolve_pair(spec), dest=str(td / "fonts"), out=str(td / "fonts.css")))
         body = "".join(
             f'<section class="page"><header>{html.escape(title)}<span>{html.escape(who)}</span></header>{pg}'
             f'<footer>{L["page"]} {num(k + 1)} / {num(len(pages))}</footer></section>' for k, pg in enumerate(pages))

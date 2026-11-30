@@ -38,15 +38,15 @@ Write these down for yourself, derived from the topic and audience. Never from w
 - Use the font pair from fonts.json, at most two families. Weights 400/500, with 600 only for rare emphasis. No 700–900 headings.
 - Hierarchy comes from size and color, not weight. Sentence case. No ALL-CAPS tracked labels. No italics for emphasis (Arabic script has no italics anyway).
 - Tracking: slightly negative for large Latin display text only. **Never track Arabic-script text.** Letter-spacing breaks the joins.
-- Leading: tight on big titles (1.15–1.25 Latin, 1.4 Arabic script), comfortable on body (1.6–1.8).
+- Leading: tight on big titles (1.15–1.25 Latin, 1.4 Arabic script), comfortable on body (1.6–1.8 in CSS; Word's "1.5 lines" is about 1.8 in CSS terms).
 - Numbers: tabular figures, one format, native digits for the language (see rtl-and-scripts.md).
-- Sizes at 1600×900, for a slide read from the back of a room: meta text (source line, page number, photo credits, axis ticks) 16–20px, everything else at least 22px, body 28–34px (44px when a slide has three short points or fewer), titles 60px, cover 88px. `check.py deck` measures the minimums.
+- Sizes at 1600×900, for a slide read from the back of a room: meta text (source line, page number, photo credits, axis ticks) 16–20px, everything else at least 22px, body 28–34px (44px when a slide has three short points or fewer), titles 60px, cover 88px. `check.py deck` measures them: a warning under 20px, an error under 16px. The same numbers are in standards.md.
 - Composition: the title sits at the top, the body fills the space below and is centred in it, and the source line closes the slide as a margin note led by a short accent rule (the deck's signature). No dead band under three short bullets: let them grow, or give the slide a visual (references/illustration.md).
 
 ## Icons and images
 
 - No emoji, anywhere. Use line icons from one set, at one size and one stroke (the template ships an SVG `<symbol>` set), in the text color.
-- Diagrams come from the kit in diagrams.md (cycle, matrix, hierarchy, timeline, pyramid, venn, process, bars, line), drawn from the source's actual concepts. They are never decorative filler. Aim for at least one diagram per section.
+- Diagrams come from the kit in diagrams.md (cycle, matrix, hierarchy, timeline, pyramid, venn, process, bars, line, scatter, pie), drawn from the source's actual concepts. They are never decorative filler. Aim for at least one diagram per section.
 - Images: figures from the source (with caption and page), or real photographs relevant to the topic. Generated images only when the user asks, and never for logos, people or data.
 - Every figure has a caption and a source.
 
@@ -62,7 +62,7 @@ Write these down for yourself, derived from the topic and audience. Never from w
 - Content entrance: one short fade-and-rise per slide, staggered at most six steps (50ms apart). Lines draw and numbers count up once. Nothing loops, pulses or floats.
 - Navigation responds on press, keyboard arrows follow the reading direction, and the progress bar fills from the start side.
 - `prefers-reduced-motion` gets cross-fades only. `prefers-reduced-transparency` gets solid HUD backgrounds.
-- In PowerPoint, use Morph or Fade transitions only, with no fly-ins and no per-bullet animation, unless the user asks.
+- In PowerPoint, use Morph or Fade transitions only, with no fly-ins. Items appear one per click only on slides marked `"reveal": true` (an argument built point by point); everywhere else the slide appears whole.
 
 ## Checklist before showing the deck
 

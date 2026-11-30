@@ -28,6 +28,7 @@ import styles as S  # noqa: E402
 
 ASSETS = HERE.parent / "assets"
 ARABIC = re.compile(r"[؀-ۿ]")
+RTL_SCRIPT = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")  # Hebrew + Arabic script: direction
 DEFAULT_THEME = {"paper": "#FFFFFF", "raised": "#F1F4F7", "ink": "#19324D", "ink2": "#3E5468", "ink3": "#5C6B79",
                  "accent": "#2A9D8F", "accentInk": "#1F7A6F", "panel": "#19324D", "onPanel": "#FFFFFF",
                  "onPanel2": "#B9C4CF", "line": "#E3E7EB", "lineStrong": "#CCD3DA"}
@@ -55,7 +56,7 @@ class Doc:
         s = str(s if s is not None else "")
         if ARABIC.search(s) and self.primary in D.NATIVE and self.spec.get("digits", "native") == "native":
             s = self.ctx.n(s)
-        if self.rtl and ARABIC.search(s):
+        if self.rtl and RTL_SCRIPT.search(s):
             parts = re.split(r"([A-Za-z][A-Za-z0-9 .,&;:'()/-]*[A-Za-z0-9.)]|[A-Za-z])", s)
             s = "".join(f"<bdi>{html.escape(p)}</bdi>" if i % 2 else html.escape(p) for i, p in enumerate(parts))
         else:
@@ -225,8 +226,8 @@ class Doc:
         self.out.mkdir(parents=True, exist_ok=True)
         self.headings = []
         body = self.blocks()                       # first: collects the headings for the contents page
-        F.cmd_css(argparse.Namespace(quiet=True, pair=self.spec.get("font_pair", 1), dest=str(self.out / "fonts"),
-                                     out=str(self.out / "fonts.css")))
+        F.cmd_css(argparse.Namespace(quiet=True, pair=F.resolve_pair(self.spec), dest=str(self.out / "fonts"),
+                                     out=str(self.out / "fonts.css"), mono=F.spec_has_code(self.spec)))
         kit = (ASSETS / "html-deck" / "style.css").read_text(encoding="utf-8")
         kit = kit[kit.index("/* ---------- diagram kit"):]           # diagrams, equations, illustrations
         (self.out / "doc.css").write_text((ASSETS / "doc" / "doc.css").read_text(encoding="utf-8"), encoding="utf-8")

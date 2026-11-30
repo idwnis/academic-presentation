@@ -25,12 +25,23 @@ from pathlib import Path
 ZW = "‌"
 AR = "؀-ۿ"
 FA_DIG = "۰۱۲۳۴۵۶۷۸۹"
-SKIP_KEYS = {"layout", "type", "kind", "path", "logo", "theme", "lang", "template", "font_pair", "nav_id"}
+# values that are code, TeX, file names or identifiers: never rewritten (digits, spaces and letters matter there)
+SKIP_KEYS = {"layout", "type", "kind", "path", "logo", "theme", "lang", "template", "font_pair", "nav_id",
+             "code", "tex", "svg", "image", "src", "file", "href", "url", "doi", "isbn", "source_text",
+             "mono_font", "template_layouts", "ezafe", "digits", "highlight", "engine"}
+PATHLIKE = re.compile(r"^[^\s«»]+\.(png|jpe?g|svg|gif|webp|pdf|json|css|js|html?|txt|md|docx|pptx|potx|dotx|bib|ttf|woff2?)$", re.I)
+
+
+def verbatim(key, value):
+    """True for strings that must stay byte-for-byte: code, TeX, paths, identifiers"""
+    return key in SKIP_KEYS or (isinstance(value, str) and bool(PATHLIKE.match(value.strip())))
 
 # suffixes joined to the word with a half-space
 SUFFIXES = ["هایی", "های", "ها", "ترین", "تر", "ام", "ات", "اش", "ایم", "اید", "اند"]
 # words that end in these letters take the suffix with ZWNJ in standard Persian orthography (Farhangestan)
 JOIN_AFTER = "ه"
+# «تر» is also the adjective "wet": «چشم تر», «لباس تر» must stay apart
+WET_NOUNS = ("چشم", "چشمان", "لب", "دست", "لباس", "خاک", "زمین", "هوا", "مو", "موی", "چوب", "گونه", "دامن", "جامه")
 
 
 def is_persian(s):
@@ -53,7 +64,8 @@ def fix_halfspace(s):
     s = re.sub(rf"(?<![{AR}{ZW}])(ن?می) (?=[{AR}])", r"\1" + ZW, s)
     # plural/comparative/possessive suffixes written apart: «کتاب ها» → «کتاب‌ها»
     for suf in SUFFIXES:
-        s = re.sub(rf"(?<=[{AR}]) {suf}(?=[\s،؛.؟!:»)\]]|$)", ZW + suf, s)
+        s = re.sub(rf"([{AR}]+) {suf}(?=[\s،؛.؟!:»)\]]|$)",
+                   lambda m: m.group(0) if suf == "تر" and m.group(1) in WET_NOUNS else m.group(1) + ZW + suf, s)
     # «ای» after ه (indefinite / ezafe-like): «خانه ای» → «خانه‌ای»
     s = re.sub(r"(?<=ه) (ای|اي)(?=[\s،؛.؟!:»)]|$)", ZW + "ای", s)
     # stray ZWNJ: doubled, next to spaces, at word edges
@@ -115,7 +127,7 @@ def normalize(s, ezafe="hamza", digits="fa"):
 
 def walk(obj, fn, key=None):
     if isinstance(obj, str):
-        return obj if key in SKIP_KEYS else fn(obj)
+        return obj if verbatim(key, obj) else fn(obj)
     if isinstance(obj, list):
         return [walk(v, fn, key) for v in obj]
     if isinstance(obj, dict):

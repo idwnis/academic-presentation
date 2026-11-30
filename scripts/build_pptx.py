@@ -42,12 +42,14 @@ from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fonts as F  # noqa: E402
 from textfit import Fit  # noqa: E402
 
 RTL_LANGS = {"fa", "ar", "he", "ur", "ps", "ckb", "ug", "yi", "dv", "sd"}
 NATIVE_DIGITS = {"fa": "۰۱۲۳۴۵۶۷۸۹", "ur": "۰۱۲۳۴۵۶۷۸۹", "ps": "۰۱۲۳۴۵۶۷۸۹", "ar": "٠١٢٣٤٥٦٧٨٩"}
 LANG_TAG = {"fa": "fa-IR", "ar": "ar-SA", "he": "he-IL", "ur": "ur-PK", "en": "en-US"}
 ARABIC_SCRIPT = re.compile(r"[؀-ۿ]")
+RTL_SCRIPT = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")  # Hebrew + Arabic script: direction
 W, H = 1600, 900          # design grid in px (width fixed; height follows a template's aspect ratio)
 UNIT = 7620               # EMU per design px: 7620 on a 13.333 × 7.5 in slide
 TYPE_SCALE = 1.15         # layout sizes below are the HTML-deck scale; projected Office decks read better a step larger
@@ -88,7 +90,7 @@ class Deck:
             t = json.loads((base / t).read_text(encoding="utf-8"))
         self.t = {**DEFAULT_THEME, **(t or {})}
         cat = json.loads((Path(__file__).resolve().parent.parent / "references" / "fonts.json").read_text(encoding="utf-8"))
-        pair = next((p for p in cat["pairs"] if p["id"] == int(spec.get("font_pair", 1))), cat["pairs"][0])
+        pair = next((p for p in cat["pairs"] if p["id"] == int(F.resolve_pair(spec))), cat["pairs"][0])
         f = spec.get("fonts", {})
         latin = f.get("latin", pair["en"])
         self.font = (latin, f.get("arabic", pair.get("fa_body", pair["fa"])))
@@ -206,7 +208,7 @@ class Deck:
         pPr = p._p.get_or_add_pPr()
         if self.rtl:
             # a Latin-only line (an English reference, a term) keeps LTR order so its punctuation stays put
-            pPr.set("rtl", "1" if ARABIC_SCRIPT.search(str(content)) or not re.search(r"[A-Za-z]", str(content)) else "0")
+            pPr.set("rtl", "1" if RTL_SCRIPT.search(str(content)) or not re.search(r"[A-Za-z]", str(content)) else "0")
             if pPr.get("rtl") == "0" and align != "center":
                 p.alignment = PP_ALIGN.RIGHT
         if line:
@@ -389,7 +391,7 @@ class Deck:
         tf.clear()
         p = tf.paragraphs[0]
         if self.rtl:
-            p._p.get_or_add_pPr().set("rtl", "1" if ARABIC_SCRIPT.search(str(content)) else "0")
+            p._p.get_or_add_pPr().set("rtl", "1" if RTL_SCRIPT.search(str(content)) else "0")
             p.alignment = PP_ALIGN.RIGHT
         for part in re.split(r"(\*\*[^*]+\*\*)", self.loc(content)):
             if not part:
@@ -720,7 +722,7 @@ class Deck:
         w = 900 if side else 1456
         h = self.B - y - 120
         png = Path(self.base) / ".diagrams" / f"slide-{self.count:02d}.png"
-        render_png(s["diagram"], png, self.lang, self.t, self.spec.get("font_pair", 1), w, int(h))
+        render_png(s["diagram"], png, self.lang, self.t, F.resolve_pair(self.spec), w, int(h))
         x = 72 + (1456 - w if side else 0)
         pic = sl.shapes.add_picture(str(png), px(self.X(x, w)), px(y), width=px(w))
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -780,7 +782,7 @@ class Deck:
         sl = self.new(s)
         y = self.header(sl, s) + 16
         bottom = self.B - (110 if s.get("caption") or s.get("cite") else 70)
-        mono = (self.spec.get("mono_font", "Consolas"),) * 2
+        mono = (self.spec.get("mono_font", F.CATALOG.get("mono", "Courier New")),) * 2
         code = str(s["code"]).rstrip().replace("\t", "    ").split("\n")
         self.box(sl, 72, y, 1456, bottom - y, self.t["raised"])
         size = 16

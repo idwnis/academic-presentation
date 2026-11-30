@@ -9,6 +9,9 @@
   python3 state.py approve source --note "chapter 1, printed pages 11–21"
   python3 state.py file docx "ارائه-….docx"     # record an output file under a role
   python3 state.py log "user prefers no page border"
+  python3 state.py approve slides_decision --no  # the user wants no slides: style and slides are skipped
+  python3 state.py reopen outline --note "…"     # an approved stage changes: it and every later stage reopen
+  python3 state.py show                          # with no presentation.json here: lists the projects below
 
 Update it at every gate: after the user answers, before you continue. On a new chat, run
 `state.py show` first and continue from the stage it names — never restart approved stages.
@@ -29,6 +32,8 @@ STAGES = [
     ("slides", "Approve the slides", "references/slide-design.md, references/targets.md"),
     ("handoff", "Hand over files and presenting tips", "SKILL.md §9"),
 ]
+ALIASES = {"slides?": "slides_decision", "slides-decision": "slides_decision", "decision": "slides_decision",
+           "doc": "document", "styles": "style", "platform": "style", "deck": "slides", "card": "intake"}
 CARD = ["language", "direction", "title", "presenters", "professor", "institute", "logo", "faculty",
         "degree", "course", "venue", "duration_min", "slide_count", "date", "extras", "template"]
 
@@ -44,8 +49,27 @@ def path_of(a):
 def load(a):
     p = path_of(a)
     if not p.exists():
-        raise SystemExit(f"no presentation.json in {p.parent}; run: state.py init")
+        found = sorted(p.parent.glob("*/presentation.json")) + sorted(p.parent.glob("*/*/presentation.json"))
+        if found:
+            lines = []
+            for f in found[:12]:
+                try:
+                    st = json.loads(f.read_text(encoding="utf-8"))
+                    lines.append(f"  {f.parent}  (title: {st['card'].get('title') or '?'}, now: {current(st) or 'done'})")
+                except Exception:
+                    lines.append(f"  {f.parent}")
+            raise SystemExit(f"no presentation.json in {p.parent}, but these projects are below it:\n" + "\n".join(lines)
+                             + "\nAsk the user which one to continue, then use --dir <folder>.")
+        raise SystemExit(f"no presentation.json in {p.parent}. Start one once the topic is known: "
+                         f"state.py init --dir <topic folder> (a new folder if this one holds other work)")
     return p, json.loads(p.read_text(encoding="utf-8"))
+
+
+def stage_key(st, name):
+    key = ALIASES.get(name, name)
+    if key not in st["stages"]:
+        raise SystemExit(f"unknown stage {name}; one of {', '.join(st['stages'])}")
+    return key
 
 
 def save(p, st):
@@ -115,6 +139,8 @@ def cmd_show(a):
     done = {k for k, v in st["stages"].items() if v["status"] in ("approved", "skipped")}
     if st["files"] and "document" not in done:
         print("! output files exist but the document stage is not approved: treat them as drafts, never as approved work")
+    elif st["files"].get("deck") and "slides" not in done and st["stages"]["slides"]["status"] != "skipped":
+        print("! a deck exists but the slides stage is not approved: it is a draft")
     if st["log"]:
         print("decisions:")
         for e in st["log"][-8:]:
@@ -146,13 +172,43 @@ def cmd_set(a):
 
 def cmd_approve(a):
     p, st = load(a)
-    if a.stage not in st["stages"]:
-        raise SystemExit(f"unknown stage {a.stage}; one of {', '.join(st['stages'])}")
-    st["stages"][a.stage] = {"status": "skipped" if a.skip else "approved", "approved": now(), "note": a.note or ""}
+    key = stage_key(st, a.stage)
+    order = [k for k, *_ in STAGES]
+    open_before = [k for k in order[:order.index(key)] if st["stages"][k]["status"] not in ("approved", "skipped")]
+    if open_before:
+        print(f"! earlier stages are still open: {', '.join(open_before)}. Approve or skip them first, unless the "
+              "user really answered them out of order", file=sys.stderr)
+    note = a.note or ""
+    if a.no:
+        if key != "slides_decision":
+            raise SystemExit("--no is for slides_decision (the user wants no slides)")
+        note = note or "no slides"
+    st["stages"][key] = {"status": "skipped" if a.skip else "approved", "approved": now(), "note": note}
+    st["log"].append({"at": now(), "text": f"{'skipped' if a.skip else 'approved'} {key}" + (f": {note}" if note else "")})
+    if a.no:                                         # no slides: style and slides are settled too
+        for k in ("style", "slides"):
+            st["stages"][k] = {"status": "skipped", "approved": now(), "note": "no slides"}
+    if key == "document" and a.skip and st["stages"]["slides_decision"]["status"] == "pending":
+        # declining the document means the user wants slides only: that answers stage 6
+        st["stages"]["slides_decision"] = {"status": "approved", "approved": now(), "note": "slides only (document declined)"}
     st["stage"] = current(st)
-    st["log"].append({"at": now(), "text": f"{'skipped' if a.skip else 'approved'} {a.stage}" + (f": {a.note}" if a.note else "")})
     save(p, st)
-    print(f"{a.stage} {'skipped' if a.skip else 'approved'}; now: {st['stage']}")
+    print(f"{key} {'skipped' if a.skip else 'approved'}; now: {st['stage'] or 'all stages done'}")
+
+
+def cmd_reopen(a):
+    """an approved stage changes (a new outline after the document, a different style): it and every later
+    stage go back to pending, so nothing built on the old answer passes as approved"""
+    p, st = load(a)
+    key = stage_key(st, a.stage)
+    order = [k for k, *_ in STAGES]
+    reopened = [k for k in order[order.index(key):] if st["stages"][k]["status"] != "pending"]
+    for k in order[order.index(key):]:
+        st["stages"][k] = {"status": "pending", "approved": None, "note": ""}
+    st["stage"] = current(st)
+    st["log"].append({"at": now(), "text": f"reopened {', '.join(reopened) or key}" + (f": {a.note}" if a.note else "")})
+    save(p, st)
+    print(f"reopened {', '.join(reopened) or key}; now: {st['stage']}. Files from those stages are drafts until approved again")
 
 
 def cmd_file(a):
@@ -178,8 +234,11 @@ if __name__ == "__main__":
     sub.add_parser("show", parents=[common])
     s = sub.add_parser("set", parents=[common]); s.add_argument("key"); s.add_argument("value")
     s = sub.add_parser("approve", parents=[common]); s.add_argument("stage"); s.add_argument("--note"); s.add_argument("--skip", action="store_true")
+    s.add_argument("--no", action="store_true", help="slides_decision only: the user wants no slides")
+    s = sub.add_parser("reopen", parents=[common]); s.add_argument("stage"); s.add_argument("--note")
     s = sub.add_parser("file", parents=[common]); s.add_argument("role"); s.add_argument("path")
     s = sub.add_parser("log", parents=[common]); s.add_argument("text")
     a = ap.parse_args()
-    {"init": cmd_init, "show": cmd_show, "set": cmd_set, "approve": cmd_approve, "file": cmd_file, "log": cmd_log}[a.cmd](a)
+    {"init": cmd_init, "show": cmd_show, "set": cmd_set, "approve": cmd_approve, "reopen": cmd_reopen, "file": cmd_file,
+     "log": cmd_log}[a.cmd](a)
     sys.exit(0)
