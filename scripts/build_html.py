@@ -104,7 +104,11 @@ class HtmlDeck:
             shutil.copy2(DECK / "lib" / "impress.js", self.out / "lib" / "impress.js")
         th = self.spec.get("theme")
         if isinstance(th, str):
+            if not (self.base / th).exists():
+                raise SystemExit(f"theme file not found: {self.base / th}. Make it with styles.py theme --style N "
+                                 f"--out-json {th}, or remove \"theme\" from the spec")
             th = json.loads((self.base / th).read_text(encoding="utf-8"))
+        self.theme = th or {}
         if th:
             (self.out / "theme.css").write_text(S.theme_css(th), encoding="utf-8")
         else:
@@ -135,7 +139,19 @@ class HtmlDeck:
         nav = nav if len(nav) <= 40 else nav[:38] + "…"
         c = f"slide {cls}".strip()
         mins = f' data-min="{s["min"]}"' if s.get("min") else ""          # planned minutes, for the presenter pace
-        return f'<section class="{c}" data-title="{html.escape(nav)}"{mins}>{body}{self.notes(s)}</section>'
+        if s.get("reveal"):          # list items (and compare cards) appear one per "next"
+            c += " reveal"
+            body = re.sub(r'<li class="a"', '<li class="a step"', body)
+            body = re.sub(r'<div class="card( dark)? a"', lambda m: f'<div class="card{m.group(1) or ""} a step"', body)
+        who = self.presenter_of(s)
+        who = f' data-presenter="{html.escape(who)}"' if who else ""
+        return f'<section class="{c}" data-title="{html.escape(nav)}"{mins}{who}>{body}{self.notes(s)}</section>'
+
+    def presenter_of(self, s):
+        """group talks: "presenter" on a slide carries forward until the next slide names someone else"""
+        if s.get("presenter"):
+            self._who = s["presenter"]
+        return getattr(self, "_who", "")
 
     # ---------- layouts ----------
     def cover(self, s):
@@ -238,6 +254,29 @@ class HtmlDeck:
             body = f'<div class="diagram a" style="--i:2" role="img" aria-label="{label}">{dg}</div>'
         return self.section(s, self.head(s) + body + self.cite(s))
 
+    def equation(self, s):
+        """{"layout": "equation", "title", "tex": "…" or [lines], "where": [["N", "population size"]], "cite"}"""
+        import mathrender as M
+        ink = self.theme.get("ink", "#19324D")
+        lines = s["tex"] if isinstance(s["tex"], list) else [s["tex"]]
+        for tex in lines + [w[0] for w in s.get("where", [])]:
+            err = M.check(tex)
+            if err:
+                raise SystemExit(f"equation cannot be typeset: {tex!r}: {err}")
+        eqs = "".join(M.svg(t, ink, 64) for t in lines)
+        where = ""
+        if s.get("where"):
+            rows = "".join(f'<dt dir="ltr">{M.svg(sym, ink, 36)}</dt><dd>{self.t(m)}</dd>' for sym, m in s["where"])
+            where = f'<dl class="where a" style="--i:3">{rows}</dl>'
+        body = f'<div class="equation a" style="--i:2" dir="ltr">{eqs}</div>{where}'
+        return self.section(s, self.head(s) + body + self.cite(s))
+
+    def code(self, s):
+        """{"layout": "code", "title", "code": "…", "caption"}: monospace, always left to right"""
+        cap = f'<p class="code-cap a" style="--i:3">{self.t(s["caption"])}</p>' if s.get("caption") else ""
+        body = f'<pre class="code a" style="--i:2" dir="ltr"><code>{html.escape(str(s["code"]).rstrip())}</code></pre>{cap}'
+        return self.section(s, self.head(s) + body + self.cite(s))
+
     def keys(self, s):
         lis = "".join(f'<li class="a" style="--i:{min(i + 2, 6)}"><span>{self.t(x)}</span></li>' for i, x in enumerate(s["items"]))
         logo = f'<img src="{self.logo}" alt="">' if self.logo else ""
@@ -262,6 +301,8 @@ class HtmlDeck:
     def build(self):
         self.setup()
         sections = []
+        if not self.spec.get("slides"):
+            raise SystemExit("the spec has no slides")
         for s in self.spec["slides"]:
             fn = getattr(self, s["layout"], None)
             if not fn:

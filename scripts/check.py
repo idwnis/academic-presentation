@@ -8,6 +8,12 @@
   python3 check.py spec doc.json [--fix]      # same for the document spec
   python3 check.py pdf file.pdf               # fallback fonts, empty pages, text at the page edge
   python3 check.py docx file.docx             # text hygiene on the built document
+  python3 check.py source slides.json [--source extract.txt]
+                                              # every quotation, number and cited page is checked against the
+                                              # extracted source text (also doc.json). Quotes not found → error
+  python3 check.py pptx deck.pptx             # text measured with the real fonts: boxes that overflow into
+                                              # the next shape or off the slide, tables taller than the slide,
+                                              # tiny text, missing notes (works on any .pptx, not only ours)
 
 Text hygiene (Persian/Arabic-script content): Arabic ي/ك in Persian, Latin digits beside
 Arabic-script words, missing ZWNJ (می / ها), Latin , ? ; between Persian words, doubled spaces.
@@ -23,8 +29,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 AR = "؀-ۿ"
+ARABIC_RE = re.compile(r"[؀-ۿ]")
 FALLBACK_FONTS = ("Arial", "Times", "Helvetica", "Tahoma", "Calibri", "Cambria", "DejaVu", "Liberation", "Courier")
-CONTENT_LAYOUTS = {"points", "stats", "stat", "table", "tbl", "image", "figure", "diagram", "steps", "compare", "versus"}
+CONTENT_LAYOUTS = {"points", "stats", "stat", "table", "tbl", "image", "figure", "diagram", "steps", "compare", "versus",
+                   "equation"}
 MAX_WORDS = 70
 
 
@@ -132,9 +140,37 @@ def check_spec(path, fix):
             if lay in CONTENT_LAYOUTS and not s.get("cite"):
                 rep.add("warn", f"slide {i}", f"{lay} slide without a source line (\"cite\")")
             if lay not in ("cover", "divider") and not s.get("notes"):
-                rep.add("info", f"slide {i}", "no speaker notes")
+                rep.add("warn", f"slide {i}", "no speaker notes (the presenter view, notes handout and rehearsal script use them)")
             if lay == "points" and len(s.get("items", [])) > 5:
                 rep.add("warn", f"slide {i}", f"{len(s['items'])} bullet points (aim ≤ 5)")
+        if not spec["slides"]:
+            rep.add("error", "deck", "no slides")
+        mins = [s.get("min") for s in spec["slides"]]
+        total = spec.get("duration_min")
+        if total and any(m is not None for m in mins):
+            got = sum(m or 0 for m in mins)
+            # standards: plan 85–100% of the slot; the rest is questions and transitions
+            if got > total * 1.02 + 0.25 or got < total * 0.8:
+                rep.add("warn", "timing", f"slide minutes add up to {got:g}, the talk is {total:g} minutes "
+                                          f"(plan {total * 0.85:g}–{total:g}, leaving the rest for questions)")
+        elif total is None and any(m is not None for m in mins):
+            rep.add("info", "timing", "slides have \"min\" but the spec has no \"duration_min\" to check them against")
+        elif total and all(m is None for m in mins):
+            rep.add("warn", "timing", "no slide has \"min\": the rehearsal pack and presenter pace can't be timed")
+        named = [s.get("presenter") for s in spec["slides"]]
+        if any(named):                                  # group talk: everyone's part, and a fair share of the time
+            if not named[0]:
+                rep.add("warn", "presenters", "slide 1 has no \"presenter\": name who opens the talk")
+            cur, share = "", {}
+            for s, n in zip(spec["slides"], named):
+                cur = n or cur
+                share[cur] = share.get(cur, 0) + (s.get("min") or 1)
+            if len(share) > 1:
+                mean = sum(share.values()) / len(share)
+                for w, m in share.items():
+                    if m < mean * 0.5:
+                        rep.add("warn", "presenters", f"{w} speaks for about {m:g} of {sum(share.values()):g} "
+                                                      f"minutes; rebalance the sections if the grade is shared")
         run = 1
         for i in range(1, len(layouts)):
             run = run + 1 if layouts[i] == layouts[i - 1] else 1
@@ -250,6 +286,258 @@ def check_pdf(path):
     return rep.show()
 
 
+# ---------- source fidelity ----------
+QUOTE_RE = re.compile(r"«([^»]{8,})»|“([^”]{8,})”|\"([^\"]{8,})\"")
+PAGE_RE = re.compile(r"(?:ص|صفحه|صفحات|صص|pp?\.|pages?)\s*([0-9۰-۹٠-٩]+)(?:\s*[-–—]\s*([0-9۰-۹٠-٩]+))?", re.I)
+NUM_RE = re.compile(r"[0-9۰-۹٠-٩]+(?:[.,٫/][0-9۰-۹٠-٩]+)*\s*[%٪]?")
+SKIP_KEYS = {"cite", "number", "min", "nav", "layout", "path", "alt", "kind", "highlight", "key", "theme",
+             "logo", "template", "lang", "font_pair", "duration_min", "presenter", "reveal", "tex", "code", "where"}
+SKIP_LAYOUTS = {"cover", "agenda", "references", "divider", "questions"}
+
+
+def ascii_digits(t):
+    return t.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫", "01234567890123456789."))
+
+
+def tokens(t):
+    """comparable words: letters unified, half-spaces and punctuation dropped (PDF extraction scrambles them)"""
+    import unicodedata
+    t = unicodedata.normalize("NFKC", ascii_digits(re.sub(r"\*\*?", "", str(t))))
+    t = t.replace("ي", "ی").replace("ى", "ی").replace("ك", "ک").replace("ۀ", "ه").replace("\u0654", "")
+    t = t.replace("\u200c", "").replace("ـ", "").lower()
+    return re.findall(r"[\w]+", t)
+
+
+def load_source(spec_path, given):
+    base = Path(spec_path).resolve().parent
+    if given and "," in given:                       # several approved sources: --source a.txt,b.txt
+        return json.loads(Path(spec_path).read_text(encoding="utf-8")), [Path(g) for g in given.split(",") if Path(g).exists()]
+    cands = [given] if given else []
+    spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
+    if spec.get("source_text"):
+        cands.append(base / spec["source_text"])
+    for d in (base, base.parent):
+        pj = d / "presentation.json"
+        if pj.exists():
+            files = json.loads(pj.read_text(encoding="utf-8")).get("files", {})
+            for role in ("extract", "source_text", "text"):
+                if files.get(role):
+                    cands.append(d / files[role])
+        cands += [d / "source" / "extract.txt", d / "extract.txt"]
+    for c in cands:
+        if c and Path(c).exists():
+            return spec, [Path(c)]
+    return spec, None
+
+
+def check_source(spec_path, given=None):
+    """the skill's core promise: nothing on a slide or in the document that the approved pages don't say"""
+    from difflib import SequenceMatcher
+    rep = Report()
+    spec, src = load_source(spec_path, given)
+    if not src:
+        rep.add("error", "source", "no extracted source text found: pass --source <extract.txt> or record it with "
+                                   "state.py file extract <path>. Without it nothing can be verified")
+        return rep.show()
+    pages, bodies = {}, []
+    for f in src:
+        raw = f.read_text(encoding="utf-8")
+        found = False
+        for m in re.finditer(r"=== page ([0-9]+)[^\n]*===\n(.*?)(?=\n=== page |\Z)", raw, re.S):
+            found = True
+            key = int(m.group(1)) if len(src) == 1 else (f.name, int(m.group(1)))
+            pages[key] = tokens(m.group(2))
+            bodies.append(m.group(2))
+        if not found:
+            pages[f.name if len(src) > 1 else 0] = tokens(raw)
+            bodies.append(raw)
+    # numbers from the text only: not the page labels, and not running page numbers (a line that is just a number)
+    body_text = "\n".join(l for b in bodies for l in b.splitlines()
+                          if not re.fullmatch(r"\s*[0-9۰-۹٠-٩]+\s*(صفحهٔ|صفحه|page|p\.)?\s*", l, re.I)
+                          and not re.fullmatch(r"\s*(صفحهٔ|صفحه|page|p\.)\s*[0-9۰-۹٠-٩]+\s*", l, re.I))
+    numbers_in_source = {ascii_digits(n).rstrip("%٪").strip() for n in NUM_RE.findall(body_text)}
+    numbers_in_source |= {n.replace(",", "") for n in numbers_in_source}
+    src_arabic = sum(len(ARABIC_RE.findall(b)) for b in bodies) > sum(len(re.findall(r"[A-Za-z]", b)) for b in bodies)
+
+    def find(quote_tokens):
+        """best fraction of the quote's words found in order inside one page, and that page"""
+        best, where = 0.0, None
+        for pg, toks in pages.items():
+            if not toks:
+                continue
+            sm = SequenceMatcher(None, quote_tokens, toks, autojunk=False)
+            got = sum(b.size for b in sm.get_matching_blocks()) / max(1, len(quote_tokens))
+            if got > best:
+                best, where = got, pg
+        return best, where
+
+    units = spec.get("slides") or spec.get("blocks") or []
+    checked_q = checked_n = 0
+    for i, u in enumerate(units, 1):
+        lay = u.get("layout") or u.get("type")
+        where = f"{'slide' if 'slides' in spec else 'block'} {i}"
+        if lay in SKIP_LAYOUTS or lay in ("toc", "pagebreak", "references", "glossary", "cover"):
+            continue
+        cite = " ".join(str(u.get(k, "")) for k in ("cite", "source", "caption"))
+        cited = set()
+        for m in PAGE_RE.finditer(cite):
+            a = int(ascii_digits(m.group(1)))
+            b = int(ascii_digits(m.group(2))) if m.group(2) else a
+            cited |= set(range(a, b + 1))
+        known = {k for k in pages if isinstance(k, int)} - {0}
+        if cited and known and not cited & known:
+            rep.add("error", where, f"cites page {', '.join(map(str, sorted(cited)))}, which is outside the extracted "
+                                    f"pages {min(known)}–{max(known)}")
+        quotes, texts = [], []
+
+        def collect(obj, key=None):
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if k not in SKIP_KEYS:
+                        collect(v, k)
+            elif isinstance(obj, list):
+                for v in obj:
+                    collect(v, key)
+            elif isinstance(obj, str):
+                texts.append(obj)
+                quotes.extend(next(g for g in m.groups() if g) for m in QUOTE_RE.finditer(obj))
+            elif isinstance(obj, (int, float)) and not isinstance(obj, bool) and key in ("value", "values", "x", "y"):
+                texts.append(str(obj))           # chart data: every value should come from the source
+        collect(u)
+        if lay == "quote" and u.get("text"):
+            quotes.append(u["text"])
+        for q in quotes:
+            qt = tokens(q)
+            if len(qt) < 3:
+                continue
+            checked_q += 1
+            if bool(ARABIC_RE.search(q)) != src_arabic:
+                rep.add("warn", where, f"quotation in another language than the source: «{q[:50]}». A translated quote "
+                                       "can't be checked word for word: mark it as a translation and give the original in the notes")
+                continue
+            score, pg = find(qt)
+            if score < 0.8:
+                rep.add("error", where, f"quotation not found in the source ({score:.0%} of its words match): «{q[:60]}». "
+                                        "Quote only what the extracted pages say, word for word")
+            elif cited and pg and pg not in cited and len(pages) > 1:
+                rep.add("warn", where, f"quotation is on page {pg}, but the slide cites {', '.join(map(str, sorted(cited)))}")
+        for t in texts:
+            for n in NUM_RE.findall(t):
+                v = ascii_digits(n).rstrip("%٪").strip().rstrip(".")
+                digits = re.sub(r"\D", "", v)
+                if len(digits) < 2 and "." not in v and "%" not in n and "٪" not in n:
+                    continue          # 1–9 are counts and step numbers
+                checked_n += 1
+                if v not in numbers_in_source and v.replace(",", "") not in numbers_in_source:
+                    rep.add("warn", where, f"number {n.strip()} is not in the source text: check it, or say where it "
+                                           f"comes from (a calculation, another cited source)")
+    rep.add("info", "source", f"{', '.join(f.name for f in src)}: {len(pages)} page(s); checked {checked_q} quotation(s) "
+                              f"and {checked_n} number(s)")
+    return rep.show()
+
+
+# ---------- pptx ----------
+def check_pptx(path):
+    """PowerPoint has no layout engine we can call, so measure every text box with the real fonts (textfit.py)
+    and compare it with the room it has before the next shape or the slide edge."""
+    from pptx import Presentation
+    from pptx.oxml.ns import qn
+    from textfit import Fit
+    rep = Report()
+    prs = Presentation(path)
+    SW, SH = prs.slide_width / 12700, prs.slide_height / 12700          # points
+    fits = {}
+
+    def fit_for(latin, arabic):
+        return fits.setdefault((latin, arabic), Fit((latin, arabic), office=True))
+
+    def para_info(tf):
+        paras, size, line, after, latin, arabic, bold = [], None, None, 0, "Inter", "Vazirmatn", False
+        for p in tf.paragraphs:
+            if not p.text.strip():
+                continue
+            paras.append(p.text)
+            for r in p.runs:
+                if r.font.size:
+                    size = max(size or 0, r.font.size.pt)
+                rpr = r._r.find(qn("a:rPr"))
+                if rpr is not None:
+                    for tag, var in (("a:latin", "latin"), ("a:cs", "arabic")):
+                        el = rpr.find(qn(tag))
+                        if el is not None and el.get("typeface") and not el.get("typeface").startswith("+"):
+                            if var == "latin":
+                                latin = el.get("typeface")
+                            else:
+                                arabic = el.get("typeface")
+                bold = bold or bool(r.font.bold)
+            if isinstance(p.line_spacing, float):
+                line = max(line or 0, p.line_spacing)
+            if p.space_after is not None:
+                after = max(after, p.space_after.pt)
+        return paras, size, line, after, latin, arabic, bold
+
+    for n, slide in enumerate(prs.slides, 1):
+        where = f"slide {n}"
+        boxes = []
+        for sh in slide.shapes:
+            if sh.width is None or sh.top is None:
+                continue
+            x, y, w, h = sh.left / 12700, sh.top / 12700, sh.width / 12700, sh.height / 12700
+            if x < -1 or y < -1 or x + w > SW + 1 or y + h > SH + 1:
+                rep.add("error", where, f"«{getattr(sh, 'name', 'shape')}» lies partly off the slide")
+            if sh.has_table if hasattr(sh, "has_table") else False:
+                tbl = sh.table
+                cols = [c.width / 12700 for c in tbl.columns]
+                total = 0
+                for row in tbl.rows:
+                    hmax = 0
+                    for j, cell in enumerate(row.cells):
+                        paras, size, line, after, la, ar, bold = para_info(cell.text_frame)
+                        if paras:
+                            mw = (cell.margin_left or 91440) / 12700 + (cell.margin_right or 91440) / 12700
+                            hmax = max(hmax, fit_for(la, ar).height(paras, size or 18, cols[j] - mw, line or 1.0, after, bold)
+                                       + ((cell.margin_top or 45720) + (cell.margin_bottom or 45720)) / 12700)
+                    total += max(hmax, row.height / 12700)
+                if y + total > SH - 8:
+                    rep.add("error", where, f"table grows to about {y + total:.0f}pt, past the slide bottom ({SH:.0f}pt): split it")
+                boxes.append((x, y, w, max(h, total), None))
+                continue
+            if not sh.has_text_frame or not sh.text_frame.text.strip():
+                boxes.append((x, y, w, h, None))
+                continue
+            tf = sh.text_frame
+            paras, size, line, after, la, ar, bold = para_info(tf)
+            estimated = size is None
+            size = size or 18
+            ml = (tf.margin_left if tf.margin_left is not None else 91440) / 12700
+            mr = (tf.margin_right if tf.margin_right is not None else 91440) / 12700
+            mt = (tf.margin_top if tf.margin_top is not None else 45720) / 12700
+            need = fit_for(la, ar).height(paras, size, max(10, w - ml - mr), line or 1.0, after, bold) + mt
+            if size < 10.5 and not estimated:
+                rep.add("warn", where, f"{size:g}pt text is too small to read when projected: «{paras[0][:30]}»")
+            boxes.append((x, y, w, h, (need, paras[0][:40], estimated)))
+        for i, (x, y, w, h, t) in enumerate(boxes):
+            if not t:
+                continue
+            need, label, estimated = t
+            bottom = y + need
+            if bottom > SH - 4:
+                rep.add("error", where, f"text runs off the slide: «{label}» needs {need:.0f}pt from {y:.0f}pt")
+                continue
+            below = [oy for j, (ox, oy, ow, oh, ot) in enumerate(boxes)
+                     if j != i and oy >= y + min(h, need) * 0.5 and ox < x + w and ox + ow > x]
+            if below and bottom > min(below) + 2:
+                rep.add("error", where, f"text runs into the shape below: «{label}» ends at {bottom:.0f}pt, "
+                                        f"the next shape starts at {min(below):.0f}pt"
+                                        + (" (size inherited from the layout: estimated at 18pt)" if estimated else ""))
+            elif need > h * 1.1 and not estimated:
+                rep.add("info", where, f"text spills below its box (nothing underneath): «{label}»")
+        if not (slide.has_notes_slide and slide.notes_slide.notes_text_frame.text.strip()) and n > 1:
+            rep.add("warn", where, "no speaker notes")
+    rep.add("info", "slides", str(len(prs.slides)))
+    return rep.show()
+
+
 # ---------- docx ----------
 def check_docx(path):
     import docx
@@ -267,11 +555,14 @@ def check_docx(path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] in ("-h", "--help") or sys.argv[1] not in ("deck", "spec", "pdf", "docx"):
+    if len(sys.argv) < 3 or sys.argv[1] in ("-h", "--help") or sys.argv[1] not in ("deck", "spec", "pdf", "docx", "pptx", "source"):
         print(__doc__)
         sys.exit(0 if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help") else 2)
     kind, target = sys.argv[1], sys.argv[2]
     fix = "--fix" in sys.argv
     code = {"deck": lambda: check_deck(target), "spec": lambda: check_spec(target, fix),
-            "pdf": lambda: check_pdf(target), "docx": lambda: check_docx(target)}[kind]()
+            "pdf": lambda: check_pdf(target), "docx": lambda: check_docx(target),
+            "pptx": lambda: check_pptx(target),
+            "source": lambda: check_source(target, sys.argv[sys.argv.index("--source") + 1]
+                                           if "--source" in sys.argv[:-1] else None)}[kind]()
     sys.exit(code)

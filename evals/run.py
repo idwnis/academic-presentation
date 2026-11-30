@@ -267,7 +267,9 @@ def _():
              {"kind": "venn", "sets": [{"title": "a"}, {"title": "b"}], "overlap": "x"},
              {"kind": "bars", "items": [{"label": "a", "value": 3}, {"label": "b", "value": 5}]},
              {"kind": "line", "labels": ["1", "2", "3"], "series": [{"name": "s", "values": [1, 3, 2]}]},
-             {"kind": "process", "items": [{"title": "a"}, {"title": "b"}]}]
+             {"kind": "process", "items": [{"title": "a"}, {"title": "b"}]},
+             {"kind": "scatter", "points": [{"x": 1, "y": 2}, {"x": 3, "y": 5}, {"x": 4, "y": 4}], "trend": True},
+             {"kind": "pie", "items": [{"label": "a", "value": 70}, {"label": "b", "value": 30}]}]
     for i, sp in enumerate(specs):
         p = render_png(sp, W / f"dg-{i}.png", "fa", None, 1, 800, 400)
         assert p.exists() and p.stat().st_size > 2000, sp["kind"]
@@ -386,6 +388,124 @@ def _():
     sh(S / "fonts.py", "css", "--pair", "2", "--dest", "fonts2", "--out", "fonts2.css")
     css = (W / "fonts2.css").read_text()
     assert "Manrope" in css and "Estedad" in css and any((W / "fonts2").glob("*.woff2"))
+
+
+
+@test("pptx fit: normal decks pass, overflow fails, check.py pptx agrees", has_browser)
+def _():
+    sh(S / "build_pptx.py", "slides-fa.json", "fit-ok.pptx")
+    out = sh(S / "check.py", "pptx", "fit-ok.pptx")
+    assert "0 error(s)" in out, out
+    sp = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    sp["slides"][3]["items"] = ["متن بسیار طولانی برای آزمودن سرریز " * 60] * 2
+    (W / "long.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "build_pptx.py", "long.json", "fit-long.pptx", ok=(1,))
+    assert "slide 4" in out and "Split the slide" in out, out
+    out = sh(S / "check.py", "pptx", "fit-long.pptx", ok=(1,))
+    assert "slide 4" in out and ("runs off the slide" in out or "runs into" in out), out
+
+
+@test("check.py source: real quote passes, invented quote and wrong page fail", has_browser)
+def _():
+    sh(S / "extract_source.py", "book-fa.pdf", "--pages", "12-13", "--printed", "--out", "ex-src.txt")
+    sp = {"lang": "fa", "slides": [
+        {"layout": "quote", "text": "سازمان نظامی از فعالیت‌های هماهنگ‌شدهٔ آگاهانهٔ دو یا چند نفر است", "cite": "ص ۱۲"},
+        {"layout": "quote", "text": "سازمان بدون رهبر کاریزماتیک هرگز به موفقیت نمی‌رسد", "cite": "ص ۱۲"},
+        {"layout": "stats", "title": "آمار", "items": [{"value": "۸۷٪", "label": "x"}], "cite": "ص ۴۰"}]}
+    (W / "fid.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "source", "fid.json", "--source", "ex-src.txt", ok=(1,))
+    assert "slide 2: quotation not found" in out and "slide 1: quotation" not in out, out
+    assert "slide 3: cites page 40" in out and "number ۸۷٪" in out, out
+    sp = {"lang": "fa", "slides": [
+        {"layout": "quote", "text": "An organization is a system of coordinated activities", "cite": "ص ۱۲"},
+        {"layout": "points", "title": "x", "items": ["a"], "cite": "ص ۱۲", "notes": "۸۵٪ مطالعات"},
+        {"layout": "diagram", "title": "y", "diagram": {"kind": "bars", "items": [{"label": "a", "value": 42}]}, "cite": "ص ۱۳"}]}
+    (W / "fid2.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "source", "fid2.json", "--source", "ex-src.txt", ok=(0, 1))
+    assert "another language" in out and "number ۸۵٪" in out and "number 42" in out, out
+
+
+@test("equations, code, scatter, pie: HTML QA, PowerPoint fit, Word", has_browser)
+def _():
+    import mathrender as M
+    assert M.check(r"\frac{a}{b}") is None and M.check(r"\begin{matrix}a\end{matrix}")
+    sp = {"lang": "fa", "theme": "theme.json", "slides": [
+        {"layout": "equation", "title": "مدل", "tex": [r"\frac{dN}{dt} = rN\left(1 - \frac{N}{K}\right)"],
+         "where": [["N", "جمعیت"], ["K", "ظرفیت"]], "cite": "ص ۱۲", "notes": "n"},
+        {"layout": "code", "title": "کد", "code": "def f(x):\n    return 2 * x", "caption": "کد ۱", "notes": "n"},
+        {"layout": "diagram", "title": "پراکنش", "diagram": {"kind": "scatter", "points": [{"x": 1, "y": 2}, {"x": 2, "y": 3.5},
+         {"x": 3, "y": 3.9}], "trend": True, "x_label": "x", "y_label": "y"}, "cite": "ص ۱۲", "notes": "n"},
+        {"layout": "diagram", "title": "سهم", "diagram": {"kind": "pie", "items": [{"label": "الف", "value": 60},
+         {"label": "ب", "value": 40}], "unit": "%"}, "cite": "ص ۱۲", "notes": "n"}]}
+    (W / "stem.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_html.py", "stem.json", "deck-stem")
+    out = sh(S / "check.py", "deck", "deck-stem/index.html")
+    assert "0 error(s)" in out or "no issues" in out, out
+    html = (W / "deck-stem" / "index.html").read_text(encoding="utf-8")
+    assert 'class="math"' in html and 'class="code' in html and "dg-scatter" in html and "dg-pie" in html
+    sh(S / "build_pptx.py", "stem.json", "stem.pptx")
+    assert "0 error(s)" in sh(S / "check.py", "pptx", "stem.pptx")
+    doc = {"lang": "fa", "cover": {"title": "t"}, "blocks": [
+        {"type": "equation", "tex": r"E = mc^2", "number": "1", "where": [["E", "انرژی"]]},
+        {"type": "code", "code": "print(1)"}]}
+    (W / "doc-stem.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_docx.py", "doc-stem.json", "doc-stem.docx")
+    xml = zipfile.ZipFile(W / "doc-stem.docx").read("word/document.xml").decode("utf-8")
+    assert 'descr="E = mc^2"' in xml and "Consolas" in xml
+
+
+@test("reveal + group talk: HTML steps, PowerPoint clicks, rehearsal shares", has_browser)
+def _():
+    sp = json.loads((W / "slides-fa.json").read_text(encoding="utf-8"))
+    sp["slides"][0]["presenter"] = "سارا"; sp["slides"][3]["reveal"] = True
+    sp["slides"][7]["presenter"] = "علی"; sp["slides"][7]["reveal"] = True
+    (W / "rev.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_html.py", "rev.json", "deck-rev")
+    html = (W / "deck-rev" / "index.html").read_text(encoding="utf-8")
+    assert html.count('class="a step"') == 5 and 'data-presenter="علی"' in html
+    out = sh(S / "check.py", "deck", "deck-rev/index.html")
+    assert "0 error(s)" in out or "no issues" in out, out
+    sh(S / "build_pptx.py", "rev.json", "rev.pptx")
+    from pptx import Presentation
+    prs = Presentation(W / "rev.pptx")
+    t = prs.slides[3]._element.find("{http://schemas.openxmlformats.org/presentationml/2006/main}timing")
+    assert t is not None and len(t.findall(".//{http://schemas.openxmlformats.org/presentationml/2006/main}spTgt")) == 7
+    assert prs.slides[7].notes_slide.notes_text_frame.text.startswith("[علی]")
+    sh(S / "rehearsal.py", "rev.json", "rev-reh.docx")
+    import docx
+    d = docx.Document(W / "rev-reh.docx")
+    assert [c.text for c in d.tables[1].rows[0].cells] == ["ارائه‌دهنده", "دقیقه"]
+    assert "rebalance" in sh(S / "check.py", "spec", "rev.json", ok=(0, 1))
+
+
+@test("cite: BibTeX import (accents, conference, --keys)")
+def _():
+    (W / "lib.bib").write_text("""@inproceedings{lee2020, author = {Lee, Sam and M{\\"u}ller, Anna},
+  title = {Growth {Models}}, booktitle = {Proc. Ecology}, year = {2020}, pages = {1--10}}
+@book{m1979, author = "Henry Mintzberg", title = {The Structuring of Organizations}, publisher = {Prentice-Hall}, year = 1979}
+""", encoding="utf-8")
+    out = sh(S / "cite.py", "bib", "lib.bib", "--keys", "lee2020")
+    assert out.startswith("Lee, S., & Müller, A. (2020). Growth Models. In *Proc. Ecology* (pp. 1–10)."), out
+    assert "Mintzberg, H. (1979). *The Structuring of Organizations*. Prentice-Hall." in sh(S / "cite.py", "bib", "lib.bib")
+    assert "Lee S, Müller A. Growth Models. In: Proc. Ecology. 2020. p. 1–10." in sh(S / "cite.py", "bib", "lib.bib", "--style", "vancouver")
+
+
+@test("clean errors: missing theme, empty deck, pages out of range, timing", has_browser)
+def _():
+    sp = {"lang": "en", "theme": "nope.json", "slides": [{"layout": "cover", "title": "t"}]}
+    (W / "nt.json").write_text(json.dumps(sp))
+    for tool in ("build_html.py", "build_pptx.py"):
+        out = sh(S / tool, "nt.json", "x-out" + (".pptx" if "pptx" in tool else ""), ok=(1,))
+        assert "theme file not found" in out and "Traceback" not in out, out
+    (W / "empty.json").write_text('{"lang": "en", "slides": []}')
+    assert "no slides" in sh(S / "build_html.py", "empty.json", "x-empty", ok=(1,))
+    assert "1 error(s)" in sh(S / "check.py", "spec", "empty.json", ok=(1,))
+    out = sh(S / "extract_source.py", "book-fa.pdf", "--pages", "900-950", ok=(1,))
+    assert "outside this file" in out and "Traceback" not in out, out
+    tm = {"lang": "en", "duration_min": 10, "slides": [{"layout": "cover", "title": "t", "min": 2},
+                                                        {"layout": "points", "title": "p", "items": ["a"], "min": 2, "cite": "p. 1"}]}
+    (W / "tm.json").write_text(json.dumps(tm))
+    assert "add up to 4, the talk is 10" in sh(S / "check.py", "spec", "tm.json", ok=(0, 1))
 
 
 # ---------------------------------------------------------------- report

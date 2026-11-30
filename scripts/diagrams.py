@@ -16,13 +16,16 @@ Kinds and their spec (all text fields accept plain text):
   bars       {"items": [{"label", "value"}], "unit": "%", "highlight": 0, "sort": true}   ranked bars
   line       {"labels": […], "series": [{"name", "values": […]}], "highlight": 0, "unit": ""}
   process    {"items": [{"title", "text"}]}                                         chevrons, reading direction
+  scatter    {"points": [{"x", "y", "label"}], "x_label": "…", "y_label": "…", "trend": true, "highlight": 0}
+  pie        {"items": [{"label", "value"}], "unit": "%", "highlight": 0}            donut + legend, ≤ 6 parts
 
 Positions are computed for the box size (default 1456×560 deck px). In RTL decks every
-diagram mirrors except `line` (time axes stay left → right, as in most Persian/Arabic
+diagram mirrors except `line` and `scatter` (axes stay left → right, as in most Persian/Arabic
 publications; pass "mirror": true to flip).
 """
 import html
 import math
+import re
 
 RTL = {"fa", "ar", "he", "ur", "ps", "ckb", "ug", "yi", "dv", "sd"}
 NATIVE = {"fa": "۰۱۲۳۴۵۶۷۸۹", "ur": "۰۱۲۳۴۵۶۷۸۹", "ps": "۰۱۲۳۴۵۶۷۸۹", "ar": "٠١٢٣٤٥٦٧٨٩"}
@@ -41,7 +44,23 @@ class Ctx:
     def n(self, x):
         s = str(x)
         d = NATIVE.get(self.lang)
+        if d:
+            s = re.sub(r"(?<=\d)\.(?=\d)", "٫", s)          # Persian/Arabic decimal separator
         return "".join(d[int(c)] if d and c.isdigit() else c for c in s)
+
+
+def nice_ticks(lo, hi, n=5):
+    """round tick values (1, 2, 2.5, 5 × 10^k steps) covering lo..hi"""
+    span = (hi - lo) or 1
+    raw = span / (n - 1)
+    mag = 10 ** math.floor(math.log10(raw))
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+    start = math.floor(lo / step) * step
+    ticks, v = [], start
+    while v <= hi + step * 0.5:
+        ticks.append(round(v, 10))
+        v += step
+    return ticks
 
 
 def node(title, text=None, cls=""):
@@ -229,8 +248,81 @@ def process(spec, c):
     return f'<div class="dg dg-process" style="width:{c.w}px;height:{c.h}px"><ol>{items}</ol></div>'
 
 
+# ---------- scatter ----------
+def scatter(spec, c):
+    pts = spec["points"]
+    hl = spec.get("highlight")
+    pad_l, pad_r, pad_t, pad_b = 90, 40, 24, 72
+    W, H = c.w, c.h
+    xs, ys = [float(p["x"]) for p in pts], [float(p["y"]) for p in pts]
+
+    def span(v):
+        lo, hi = min(v), max(v)
+        d = (hi - lo) or 1
+        return lo - d * 0.08, hi + d * 0.08
+    tx, ty = nice_ticks(*span(xs)), nice_ticks(*span(ys))
+    (x0, x1), (y0, y1) = (tx[0], tx[-1]), (ty[0], ty[-1])
+    X = lambda v: pad_l + (v - x0) / (x1 - x0) * (W - pad_l - pad_r)
+    Y = lambda v: pad_t + (1 - (v - y0) / (y1 - y0)) * (H - pad_t - pad_b)
+    fmt = lambda v: int(v) if float(v).is_integer() else v
+    out = [f'<div class="dg dg-scatter" style="width:{W}px;height:{H}px"><svg class="dg-svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" direction="ltr">']
+    for vy in ty:
+        out.append(f'<line x1="{pad_l}" x2="{W - pad_r}" y1="{Y(vy):.1f}" y2="{Y(vy):.1f}" class="dg-grid"/>')
+        out.append(f'<text x="{pad_l - 12}" y="{Y(vy) + 5:.1f}" text-anchor="end" class="dg-tick">{e(c.n(fmt(vy)))}</text>')
+    for vx in tx:
+        out.append(f'<text x="{X(vx):.1f}" y="{H - 40}" text-anchor="middle" class="dg-tick">{e(c.n(fmt(vx)))}</text>')
+    if spec.get("x_label"):
+        out.append(f'<text x="{(pad_l + W - pad_r) / 2:.1f}" y="{H - 8}" text-anchor="middle" class="dg-label">{e(spec["x_label"])}</text>')
+    if spec.get("y_label"):
+        out.append(f'<text x="18" y="{(pad_t + H - pad_b) / 2:.1f}" text-anchor="middle" class="dg-label" '
+                   f'transform="rotate(-90 18 {(pad_t + H - pad_b) / 2:.1f})">{e(spec["y_label"])}</text>')
+    if spec.get("trend") and len(pts) > 2:        # least-squares line: the claim the chart usually makes
+        n = len(xs); mx, my = sum(xs) / n, sum(ys) / n
+        sxx = sum((x - mx) ** 2 for x in xs) or 1
+        b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+        a = my - b * mx
+        out.append(f'<line x1="{X(x0):.1f}" y1="{Y(a + b * x0):.1f}" x2="{X(x1):.1f}" y2="{Y(a + b * x1):.1f}" class="dg-series dg-trend"/>')
+    for i, p in enumerate(pts):
+        cls = "dg-dot dg-hl" if i == hl else "dg-dot"
+        out.append(f'<circle cx="{X(float(p["x"])):.1f}" cy="{Y(float(p["y"])):.1f}" r="{8 if i == hl else 6}" class="{cls}"/>')
+        if p.get("label"):
+            out.append(f'<text x="{X(float(p["x"])) + 12:.1f}" y="{Y(float(p["y"])) - 10:.1f}" class="dg-label{" dg-hl" if i == hl else ""}">{e(p["label"])}</text>')
+    return "".join(out) + "</svg></div>"
+
+
+# ---------- pie (donut) ----------
+def pie(spec, c):
+    items = spec["items"]
+    hl = spec.get("highlight", 0)
+    total = sum(float(i["value"]) for i in items) or 1
+    unit = spec.get("unit", "")
+    R = min(c.h * 0.46, c.w * 0.22)
+    r = R * 0.58
+    cx = cy = R + 4
+    segs, a = [], -math.pi / 2
+    for i, it in enumerate(items):
+        frac = float(it["value"]) / total
+        b = a + frac * 2 * math.pi * (-1 if c.rtl else 1)      # RTL: parts go counter-clockwise, as the text reads
+        large = 1 if frac > 0.5 else 0
+        sweep = 0 if c.rtl else 1
+        p = lambda ang, rad: (cx + rad * math.cos(ang), cy + rad * math.sin(ang))
+        (x1, y1), (x2, y2), (x3, y3), (x4, y4) = p(a, R), p(b, R), p(b, r), p(a, r)
+        shade = 1 - 0.55 * (i / max(1, len(items) - 1)) if i != hl else 1
+        d = (f"M{x1:.1f} {y1:.1f} A{R:.1f} {R:.1f} 0 {large} {sweep} {x2:.1f} {y2:.1f} "
+             f"L{x3:.1f} {y3:.1f} A{r:.1f} {r:.1f} 0 {large} {1 - sweep} {x4:.1f} {y4:.1f}Z")
+        segs.append(f'<path d="{d}" class="dg-seg{" dg-hl" if i == hl else ""}" style="opacity:{shade:.2f}"/>')
+        a = b
+    size = 2 * R + 8
+    svg = f'<svg class="dg-svg" width="{size:.0f}" height="{size:.0f}" viewBox="0 0 {size:.0f} {size:.0f}">{"".join(segs)}</svg>'
+    leg = "".join(f'<li class="{"dg-hl" if i == hl else ""}"><i style="opacity:{(1 - 0.55 * (i / max(1, len(items) - 1))) if i != hl else 1:.2f}"></i>'
+                  f'<b>{e(it["label"])}</b><span class="num">{e(c.n(it["value"]))}{e(unit)}</span></li>'
+                  for i, it in enumerate(items))
+    return f'<div class="dg dg-pie" style="width:{c.w}px;height:{c.h}px">{svg}<ul class="dg-legend">{leg}</ul></div>'
+
+
 KINDS = {"cycle": cycle, "matrix": matrix, "hierarchy": hierarchy, "timeline": timeline,
-         "pyramid": pyramid, "venn": venn, "bars": bars, "line": line, "process": process}
+         "pyramid": pyramid, "venn": venn, "bars": bars, "line": line, "process": process,
+         "scatter": scatter, "pie": pie}
 
 
 def render(spec, lang="en", w=1456, h=560):

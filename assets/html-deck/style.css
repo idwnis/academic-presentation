@@ -416,3 +416,31 @@ aside.notes { display: none; }
   .presenter-mode { overflow: auto; }
   .pv { grid-template-columns: 1fr; height: auto; }
 }
+
+/* scatter and pie (diagrams.py) */
+.dg-dot { fill: var(--ink-3); }
+.dg-dot.dg-hl { fill: var(--accent); }
+.dg-trend { stroke-dasharray: 8 6; }
+.dg-pie { display: flex; align-items: center; justify-content: center; gap: 56px; }
+.dg-seg { fill: var(--ink-3); }
+.dg-seg.dg-hl { fill: var(--accent); }
+.dg-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; min-width: 280px; }
+.dg-legend li { display: grid; grid-template-columns: 18px 1fr auto; gap: 14px; align-items: center; font-size: 22px; color: var(--ink-2); }
+.dg-legend i { width: 18px; height: 18px; border-radius: 4px; background: var(--ink-3); }
+.dg-legend li.dg-hl i { background: var(--accent); }
+.dg-legend li.dg-hl b, .dg-legend li.dg-hl span { color: var(--accent-ink); }
+.dg-legend b { font-weight: 500; }
+
+/* equation and code slides */
+.equation { display: flex; flex-direction: column; align-items: center; gap: 28px; margin-top: 56px; }
+.equation svg { max-width: 100%; height: auto; }
+.where { display: grid; grid-template-columns: auto 1fr; gap: 14px 28px; align-items: center; margin: 48px auto 0; max-width: 1100px; font-size: 24px; color: var(--ink-2); }
+.where dt { text-align: end; } .where dd { margin: 0; }
+.code { margin-top: 32px; padding: 32px 40px; background: var(--raised); border-radius: var(--radius, 20px); font: 400 24px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--ink); direction: ltr; text-align: left; white-space: pre; overflow: hidden; tab-size: 4; }
+.code-cap { margin-top: 16px; font-size: 20px; color: var(--ink-3); }
+
+/* step reveal (slides.json "reveal": true): items appear one per "next"; print and QA show them all */
+.slide.reveal .step { transition: opacity .35s var(--ease), transform .35s var(--ease); }
+.slide.reveal .a.step:not(.on), .slide.reveal .step:not(.on) { opacity: 0 !important; transform: translateY(10px) !important; }
+@media (prefers-reduced-motion: reduce) { .slide.reveal .step { transition: none; } }
+#pvWho { font-weight: 600; color: var(--accent-ink); }

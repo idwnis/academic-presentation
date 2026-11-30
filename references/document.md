@@ -42,6 +42,9 @@ The full schema is in the script's header. Minimal example:
     {"type": "table", "header": ["…", "…"], "rows": [["…", "…"]], "widths": [3, 7], "caption": "جدول ۱. …"},
     {"type": "note", "label": "نکتهٔ ارائه", "text": "…"},
     {"type": "diagram", "diagram": {"kind": "cycle", "items": [{"title": "…"}]}, "caption": "شکل ۱. …"},
+    {"type": "equation", "tex": "\\frac{dN}{dt} = rN\\left(1-\\frac{N}{K}\\right)", "number": "1",
+     "where": [["N", "اندازهٔ جمعیت"], ["K", "ظرفیت محیط"]], "cite": "…، ص ۴۱"},
+    {"type": "code", "code": "def f(x):\n    return x * 2", "caption": "کد ۱. …"},
     {"type": "keys", "items": ["…"]},
     {"type": "qa", "items": [{"q": "…", "a": "…"}]},
     {"type": "glossary", "items": [["نظریه", "Theory"]]},
@@ -49,6 +52,10 @@ The full schema is in the script's header. Minimal example:
   ]
 }
 ```
+
+For a conference talk or a defense, the document is an extended abstract of the talk: the paper's own sections (problem, method, results, contribution), its figures and tables, and references. Leave out the classroom parts (objectives, review questions, glossary) unless the user wants them.
+
+Equations are TeX in matplotlib's mathtext subset (fractions, roots, sums, integrals, Greek, sub/superscripts, `\left( \right)`; no `align`/`matrix` environments: write a derivation as a list of lines; for a matrix or a system the subset can't set, crop the equation from the source page with `extract_figures.py --crop` and use it as an image). They render as images at text size, always left to right, with the number at the end. Code blocks are monospace (`"mono_font"`, default Consolas) on a tinted panel, left to right in every document.
 
 Paths in the spec are relative to the spec file. Write ASCII digits freely; the builder converts digits to Persian/Arabic-Indic in Arabic-script paragraphs (`"digits": "latin"` turns that off) and leaves Latin-only lines (English references) LTR.
 

@@ -10,6 +10,9 @@ Reads the same slides.json as the decks:
   slide "notes": "…"                      the speaking script for that slide
   "rehearsal": {"questions": [{"q": "…", "a": "…", "slide": 5}], "checklist": ["…"]}
                                           likely questions from the professor/audience with short answers
+  slide "presenter": "Sara"               group talks: who speaks from this slide on (carries forward).
+                                          The pack then adds a speaker column, each speaker's share of
+                                          the time, and the handoff lines ("→ Ali")
 
 Writes rehearsal.json next to the output (the doc spec) and builds it with build_docx.py, in the
 deck's language and direction. Convert to PDF with to_pdf.py.
@@ -27,6 +30,7 @@ L = {
     "fa": {"title": "متن تمرین ارائه", "timing": "زمان‌بندی", "slide": "اسلاید", "minutes": "دقیقه",
            "start": "شروع", "script": "متن گفتار", "qa": "آمادگی برای پرسش‌ها", "check": "پیش از ارائه",
            "total": "مدت کل", "no_notes": "(برای این اسلاید یادداشتی نوشته نشده است)",
+           "speaker": "ارائه‌دهنده", "shares": "سهم هر ارائه‌دهنده", "handoff": "واگذاری به",
            "checklist": ["فایل ارائه و نسخهٔ PDF آن روی فلش و در ایمیل/فضای ابری",
                          "فونت‌ها روی رایانهٔ کلاس نصب باشد (یا نسخهٔ PDF/HTML اجرا شود)",
                          "یک بار کامل با زمان‌سنج تمرین شود؛ هر بخش در زمان خود",
@@ -35,6 +39,7 @@ L = {
     "en": {"title": "Rehearsal script", "timing": "Timing", "slide": "Slide", "minutes": "min",
            "start": "Start", "script": "Script", "qa": "Preparing for questions", "check": "Before the talk",
            "total": "Total", "no_notes": "(no notes written for this slide)",
+           "speaker": "Speaker", "shares": "Each speaker's time", "handoff": "hand over to",
            "checklist": ["Deck and its PDF on a USB stick and in email/cloud",
                          "Fonts installed on the presenting computer (or present the PDF/HTML)",
                          "One full timed run-through; each section on time",
@@ -80,20 +85,38 @@ def main():
     duration = a.duration or spec.get("duration_min")
     mins = plan(slides, duration)
     title = next((plain(s.get("title")) for s in slides if s["layout"] == "cover"), "")
+    who, cur = [], ""
+    for s in slides:                                   # "presenter" carries forward until someone else is named
+        cur = s.get("presenter") or cur
+        who.append(cur)
+    group = len({w for w in who if w}) > 1
     rows, start = [], 0.0
     blocks = [{"type": "h1", "text": t["timing"]}]
     for i, (s, m) in enumerate(zip(slides, mins), 1):
         name = plain(s.get("title") or s.get("nav") or s.get("kicker") or s.get("text", "")[:50] or s["layout"])
-        rows.append([str(i), name[:60], f"{m:.1f}".rstrip("0").rstrip("."), mmss(start)])
+        row = [str(i), name[:60], f"{m:.1f}".rstrip("0").rstrip("."), mmss(start)]
+        rows.append(row + [who[i - 1]] if group else row)
         start += m
-    blocks.append({"type": "table", "header": [t["slide"], "", t["minutes"], t["start"]], "rows": rows, "widths": [1, 8, 1.4, 1.6]})
+    header = [t["slide"], "", t["minutes"], t["start"]] + ([t.get("speaker", "Speaker")] if group else [])
+    blocks.append({"type": "table", "header": header, "rows": rows,
+                   "widths": [1, 6.4, 1.4, 1.6, 2.6] if group else [1, 8, 1.4, 1.6]})
     blocks.append({"type": "p", "text": f"**{t['total']}:** {mmss(start)}"})
+    if group:
+        share = {}
+        for w, m in zip(who, mins):
+            share[w or "—"] = share.get(w or "—", 0) + m
+        blocks.append({"type": "h2", "text": t.get("shares", "Each speaker's time")})
+        blocks.append({"type": "table", "header": [t.get("speaker", "Speaker"), t["minutes"]],
+                       "rows": [[w, mmss(m)] for w, m in share.items()], "widths": [6, 2]})
     blocks.append({"type": "h1", "text": t["script"]})
     start = 0.0
     for i, (s, m) in enumerate(zip(slides, mins), 1):
         name = plain(s.get("title") or s.get("nav") or s.get("kicker") or s.get("text", "")[:50] or s["layout"])
-        blocks.append({"type": "h2", "text": f"{i}. {name}  ·  {mmss(start)}  ({m:.1f} {t['minutes']})"})
+        speaker = f"  ·  {who[i - 1]}" if group and who[i - 1] else ""
+        blocks.append({"type": "h2", "text": f"{i}. {name}  ·  {mmss(start)}  ({m:.1f} {t['minutes']}){speaker}"})
         blocks.append({"type": "p", "text": s.get("notes") or t["no_notes"], "justify": False})
+        if group and i < len(slides) and who[i] and who[i] != who[i - 1]:
+            blocks.append({"type": "note", "text": f"→ {t.get('handoff', 'hand over to')} **{who[i]}**"})
         start += m
     qs = spec.get("rehearsal", {}).get("questions", [])
     if qs:

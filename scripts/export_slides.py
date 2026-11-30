@@ -37,6 +37,8 @@ def browser():
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if "--spec" in sys.argv:
+        if sys.argv.index("--spec") + 1 >= len(sys.argv):
+            raise SystemExit("--spec needs the slides.json path")
         args = [a for a in args if a != sys.argv[sys.argv.index("--spec") + 1]]
     if len(args) < 2:
         raise SystemExit(__doc__)
@@ -55,8 +57,10 @@ def main():
         raise SystemExit("export failed")
     if "--spec" in sys.argv:
         spec = sys.argv[sys.argv.index("--spec") + 1]
-        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "accessible.py"), str(out), "--spec", spec],
-                       capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "accessible.py"), str(out), "--spec", spec],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"! accessible.py failed, the PDF has no outline: {r.stderr.strip()[-300:]}", file=sys.stderr)
     print(f"wrote {out}")
 
 

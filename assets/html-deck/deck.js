@@ -45,6 +45,7 @@
   if (/[?&]print\b/.test(location.search)) {
     document.body.classList.add("print-mode");
     slides.forEach(function (s) { s.classList.add("in", "shown"); });
+    Array.prototype.forEach.call(document.querySelectorAll(".step"), function (el) { el.classList.add("on"); });
     Array.prototype.forEach.call(document.querySelectorAll("[data-count]"), function (el) { el.textContent = num(+el.dataset.count); });
     if (/[?&]framed\b/.test(location.search)) {
       document.body.classList.add("framed");
@@ -168,12 +169,34 @@
   var bar = document.getElementById("bar");
   var notes = document.getElementById("notes");
 
-  function go(i) {
+  // ---------- step reveal: slides with .step items show them one per "next" ----------
+  function stepsOf(s) { return s.querySelectorAll(".step"); }
+  function setSteps(s, n) {
+    var st = stepsOf(s);
+    if (EMBED) n = st.length;                    // presenter-view frames show the whole slide
+    for (var k = 0; k < st.length; k++) st[k].classList.toggle("on", k < n);
+    s.dataset.at = n;
+  }
+  function advance() {
+    var s = slides[cur], st = stepsOf(s), n = +(s.dataset.at || 0);
+    if (n < st.length) { setSteps(s, n + 1); sync(); } else go(cur + 1);
+  }
+  function back() {
+    var s = slides[cur], n = +(s.dataset.at || 0);
+    if (stepsOf(s).length && n > 0) { setSteps(s, n - 1); sync(); } else go(cur - 1, true);
+  }
+  function sync() {
+    if (presenterWin && !presenterWin.closed) presenterWin.postMessage({ deck: "slide", i: cur, step: +(slides[cur].dataset.at || 0), steps: stepsOf(slides[cur]).length }, "*");
+  }
+
+  function go(i, backward) {
     i = Math.max(0, Math.min(total - 1, i));
     var changed = i !== cur;
+    if (changed) setSteps(slides[i], backward ? stepsOf(slides[i]).length : 0);   // coming back: the slide is complete
     cur = i; drag = 0;
     place(true);
     var s = slides[cur];
+    if (EMBED) setSteps(s, 0);                   // (setSteps shows every step in an embed frame)
     slides.forEach(function (o, k) {
       if (k !== cur && o.classList.contains("in")) { o.classList.remove("in"); o.classList.add("shown"); }
     });
@@ -195,7 +218,7 @@
       notes.innerHTML = n ? n.innerHTML : "";
     }
     history.replaceState(null, "", "#s" + (cur + 1));
-    if (presenterWin && !presenterWin.closed) presenterWin.postMessage({ deck: "slide", i: cur }, "*");
+    sync();
   }
 
   // ---------- presenter link: P opens the presenter view; it drives this window and follows it ----------
@@ -203,7 +226,8 @@
   window.addEventListener("message", function (e) {
     var d = e.data || {};
     if (d.deck === "go") go(d.i);
-    if (d.deck === "hello" && e.source) { presenterWin = e.source; presenterWin.postMessage({ deck: "slide", i: cur }, "*"); }
+    if (d.deck === "step") { if (d.dir > 0) advance(); else back(); }
+    if (d.deck === "hello" && e.source) { presenterWin = e.source; sync(); }
   });
   window.addEventListener("hashchange", function () {          // embed frames are moved by #sN
     var n = parseInt((location.hash.match(/s(\d+)/) || [])[1], 10);
@@ -232,8 +256,8 @@
   document.addEventListener("keydown", function (e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     var k = e.key;
-    if (k === nextKey || k === " " || k === "PageDown" || k === "ArrowDown") { e.preventDefault(); go(cur + 1); }
-    else if (k === prevKey || k === "PageUp" || k === "ArrowUp") { e.preventDefault(); go(cur - 1); }
+    if (k === nextKey || k === " " || k === "PageDown" || k === "ArrowDown") { e.preventDefault(); advance(); }
+    else if (k === prevKey || k === "PageUp" || k === "ArrowUp") { e.preventDefault(); back(); }
     else if (k === "Home") go(0);
     else if (k === "End") go(total - 1);
     else if (e.code === "KeyF") {
@@ -246,8 +270,8 @@
     }
     hint.classList.add("gone");
   });
-  document.getElementById("prev").addEventListener("click", function () { go(cur - 1); });
-  document.getElementById("next").addEventListener("click", function () { go(cur + 1); });
+  document.getElementById("prev").addEventListener("click", back);
+  document.getElementById("next").addEventListener("click", advance);
 
   // ---------- drag / swipe ----------
   function rubberband(over, dim) { var c = 0.55; return (over * dim * c) / (dim + c * Math.abs(over)); }
@@ -306,7 +330,7 @@
       '<div class="pv">' +
       '<div class="pv-now"><iframe id="pvNow" title="current"></iframe></div>' +
       '<div class="pv-side"><div class="pv-next"><span class="pv-label" id="pvNextLabel"></span><iframe id="pvNext" title="next"></iframe></div>' +
-      '<div class="pv-clock"><b id="pvElapsed">00:00</b><span id="pvPace"></span><span id="pvCount"></span><span id="pvTime"></span></div>' +
+      '<div class="pv-clock"><span id="pvWho"></span><b id="pvElapsed">00:00</b><span id="pvPace"></span><span id="pvCount"></span><span id="pvTime"></span></div>' +
       '<div class="pv-notes" id="pvNotes"></div></div></div>';
     var now = document.getElementById("pvNow"), nxt = document.getElementById("pvNext");
     function mmss(sec) { sec = Math.max(0, Math.round(sec)); return pad(Math.floor(sec / 60)) + ":" + pad(sec % 60); }
@@ -314,7 +338,10 @@
       at = Math.max(0, Math.min(total - 1, i));
       now.src = base + "?embed#s" + (at + 1);
       nxt.src = base + "?embed#s" + Math.min(total, at + 2);
-      document.getElementById("pvNextLabel").textContent = at + 1 < total ? (slides[at + 1].dataset.title || "") : "—";
+      var who = slides[at].dataset.presenter || "", nextWho = at + 1 < total ? (slides[at + 1].dataset.presenter || "") : "";
+      document.getElementById("pvNextLabel").textContent = (at + 1 < total ? (slides[at + 1].dataset.title || "") : "—") +
+        (nextWho && nextWho !== who ? "  →  " + nextWho : "");
+      document.getElementById("pvWho").textContent = who;
       var n = slides[at].querySelector("aside.notes");
       document.getElementById("pvNotes").innerHTML = n ? n.innerHTML : "";
       document.getElementById("pvCount").textContent = pad(at + 1) + " / " + pad(total);
@@ -334,13 +361,23 @@
     }
     function send(i) { if (link && !link.closed) link.postMessage({ deck: "go", i: i }, "*"); }
     function move(i) { if (!t0) { t0 = Date.now(); timer = setInterval(tick, 1000); } show(i); send(at); }
-    window.addEventListener("message", function (e) { var d = e.data || {}; if (d.deck === "slide") show(d.i); });
+    function step(dir) {                          // with the deck open, next/prev also reveal steps there
+      if (!t0) { t0 = Date.now(); timer = setInterval(tick, 1000); }
+      if (link && !link.closed) link.postMessage({ deck: "step", dir: dir }, "*"); else show(at + dir);
+    }
+    window.addEventListener("message", function (e) {
+      var d = e.data || {};
+      if (d.deck === "slide") {
+        show(d.i);
+        document.getElementById("pvCount").textContent = pad(at + 1) + " / " + pad(total) + (d.steps ? "  ·  " + num(d.step) + "/" + num(d.steps) : "");
+      }
+    });
     if (link) link.postMessage({ deck: "hello" }, "*");
     var nextKey = rtl ? "ArrowLeft" : "ArrowRight", prevKey = rtl ? "ArrowRight" : "ArrowLeft";
     document.addEventListener("keydown", function (e) {
       var k = e.key;
-      if (k === nextKey || k === " " || k === "PageDown" || k === "ArrowDown") { e.preventDefault(); move(at + 1); }
-      else if (k === prevKey || k === "PageUp" || k === "ArrowUp") { e.preventDefault(); move(at - 1); }
+      if (k === nextKey || k === " " || k === "PageDown" || k === "ArrowDown") { e.preventDefault(); step(1); }
+      else if (k === prevKey || k === "PageUp" || k === "ArrowUp") { e.preventDefault(); step(-1); }
       else if (e.code === "KeyT") { t0 = t0 ? null : Date.now(); if (!timer) timer = setInterval(tick, 1000); tick(); }   // start / reset
       else if (k === "Home") move(0);
       else if (k === "End") move(total - 1);

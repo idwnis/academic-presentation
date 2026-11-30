@@ -46,7 +46,7 @@ Then say:
 
 ```
 python3 <skill>/scripts/styles.py theme --style <id> [--accent-from-logo source/logo.png] \
-        --out-css slides/theme.css --out-json slides/theme.json
+        --out-css slides/theme.css --out-json theme.json
 python3 <skill>/scripts/fonts.py css --pair <pair-id> --dest slides/fonts --out slides/fonts.css
 ```
 

@@ -81,7 +81,7 @@ def set_rfonts(rf, fonts):
 def diagram_alt(d):
     """a readable description of a diagram spec, for alt text"""
     kind = d.get("kind", "diagram")
-    names = [i.get("title") or i.get("label") or "" for i in d.get("items", []) + d.get("cells", []) + d.get("levels", []) + d.get("sets", [])]
+    names = [i.get("title") or i.get("label") or "" for i in d.get("items", []) + d.get("cells", []) + d.get("levels", []) + d.get("sets", []) + d.get("points", [])]
     if d.get("root"):
         names = [d["root"].get("title", "")] + [c.get("title", "") for c in d["root"].get("children", [])]
     return f"{kind}: " + ", ".join(n for n in names if n)[:220]
@@ -100,6 +100,9 @@ class Builder:
         self.rtl = self.primary in RTL_LANGS
         t = spec.get("theme")
         if isinstance(t, str):
+            if not (base_dir / t).exists():
+                raise SystemExit(f"theme file not found: {base_dir / t}. Make it with styles.py theme --style N "
+                                 f"--out-json {t}, or remove \"theme\" from the spec")
             t = json.loads((base_dir / t).read_text(encoding="utf-8"))
         self.t = {**DEFAULT_THEME, **(t or {})}
         self.font, self.hfont = resolve_fonts(spec)
@@ -534,6 +537,58 @@ class Builder:
         if b.get("caption"):
             self.para(b["caption"], size=9.5, color=self.t["ink3"], align="center", after=10)
 
+    def equation(self, b):
+        """{"type": "equation", "tex": "…" or ["line 1", "line 2"], "number": "1", "where": [["N", "population"]]}
+        Rendered from TeX (mathrender.py) at text size; always left to right, centred, numbered at the end."""
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import mathrender as M
+        lines = b["tex"] if isinstance(b["tex"], list) else [b["tex"]]
+        for k, tex in enumerate(lines):
+            err = M.check(tex)
+            if err:
+                raise SystemExit(f"equation cannot be typeset: {tex!r}: {err}")
+            png, w_pt, h_pt = M.cached_png(tex, self.base / ".equations", self.t["ink"], 13)
+            p = self.doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_before = Pt(6); p.paragraph_format.space_after = Pt(6)
+            r = p.add_run(); r.add_picture(str(png), width=Pt(min(w_pt, 440)))
+            self.alt(r, tex)
+            if b.get("number") and k == len(lines) - 1:
+                n = p.add_run(f"   ({self.localize(str(b['number']))})")
+                self.run_fonts(n, self.font, 10.5, self.t["ink3"])
+        for sym, meaning in b.get("where", []):
+            p = self.doc.add_paragraph(); self.set_bidi(p)
+            p.paragraph_format.space_after = Pt(2)
+            png, w_pt, h_pt = M.cached_png(sym, self.base / ".equations", self.t["ink"], 11)
+            r = p.add_run(); r.add_picture(str(png), height=Pt(h_pt))
+            self.alt(r, sym)
+            self.add_runs(p, f"  {meaning}", size=10.5, color=self.t["ink2"])
+        if b.get("cite"):
+            self.para(b["cite"], size=9.5, color=self.t["ink3"], after=10)
+
+    def code(self, b):
+        """{"type": "code", "code": "…", "caption": "…"}: monospace, left to right even in RTL documents"""
+        mono = (self.spec.get("mono_font", "Consolas"),) * 2
+        tbl = self.new_table(1, 1)
+        self.borders(tbl, self.t["line"], outer=True)
+        self.cell_margins(tbl, top=120, side=160)
+        cell = tbl.cell(0, 0)
+        shd = OxmlElement("w:shd"); shd.set(qn("w:val"), "clear"); shd.set(qn("w:fill"), hexc(self.t["raised"]))
+        cell._tc.get_or_add_tcPr().append(shd)
+        first = True
+        for line in str(b["code"]).rstrip("\n").split("\n"):
+            p = cell.paragraphs[0] if first else cell.add_paragraph()
+            first = False
+            p.paragraph_format.space_after = Pt(0)
+            r = p.add_run(line.replace("\t", "    ") or " ")
+            self.run_fonts(r, mono, 9.5, self.t["ink"])
+            self.ltr_run(r)
+        self.full_width(tbl, [1])
+        if b.get("caption"):
+            self.para(b["caption"], size=9.5, color=self.t["ink3"], align="center", after=10)
+        else:
+            self.para("", after=4)
+
     def diagram(self, b):
         """same diagram kit as the slides, rendered to PNG at document width"""
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -639,6 +694,10 @@ class Builder:
                 self.references(b["items"])
             elif t == "diagram":
                 self.diagram(b)
+            elif t == "equation":
+                self.equation(b)
+            elif t == "code":
+                self.code(b)
             elif t == "pagebreak":
                 self.page_break()
             else:

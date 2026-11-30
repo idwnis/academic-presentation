@@ -10,9 +10,11 @@ Order tried:
 The PDF always carries its fonts. To make the .docx itself portable, run
 fonts.py embed-docx before converting. Fonts must be installed (or embedded) for
 Word/LibreOffice to render them; otherwise they substitute a fallback.
-Exit code 2 = no converter found; tell the user to open the file and use Save as PDF.
+Exit code 2 = no PDF was made. The message names each converter tried and why it failed.
+For slides, the PDF of the HTML deck built from the same slides.json (export_slides.py) is a fallback.
 """
 import platform
+import time
 import shutil
 import subprocess
 import sys
@@ -26,7 +28,7 @@ def soffice(src, out):
     if not exe and mac.exists():
         exe = str(mac)
     if not exe:
-        return False
+        return None
     with tempfile.TemporaryDirectory() as td:
         # tagged PDF + bookmarks from headings (accessibility); same filter options for Writer and Impress
         filt = ('pdf:writer_pdf_Export:{"UseTaggedPDF":{"type":"boolean","value":"true"},'
@@ -42,13 +44,32 @@ def soffice(src, out):
         if r.returncode == 0 and made.exists():
             shutil.move(str(made), out)
             return True
-    return False
+    return f"LibreOffice exited {r.returncode}: {(r.stderr or r.stdout).strip()[-300:]}"
+
+
+OSA_ERRORS = {
+    "-9074": "{app} could not open the file. Usually {app} is showing a dialog (sign-in, update, recovered "
+             "files, a 'grant access' prompt) or has no permission for this folder. Bring {app} to the front, "
+             "close the dialog, and run this again; or open the file once in {app} yourself.",
+    "-1708": "{app} did not understand the command: it is sandboxed and could not open this folder. Open the "
+             "file once in {app} to grant access, or keep the project under Documents or Desktop.",
+    "-1743": "macOS blocked automation: allow the terminal (or agent app) to control {app} in System Settings → "
+             "Privacy & Security → Automation.",
+    "-600": "{app} is not running or did not answer.",
+}
+
+
+def explain(app, stderr):
+    for code, msg in OSA_ERRORS.items():
+        if code in stderr:
+            return msg.format(app=app)
+    return stderr.strip()[-300:]
 
 
 def mac_office(src, out):
     app = "Microsoft Word" if src.suffix.lower() == ".docx" else "Microsoft PowerPoint"
     if not Path(f"/Applications/{app}.app").exists():
-        return False
+        return None
     if app == "Microsoft Word":
         script = f'''
 tell application "Microsoft Word"
@@ -65,18 +86,19 @@ tell application "Microsoft PowerPoint"
     save thePres in (POSIX file "{out}" as string) as save as PDF
     close thePres
 end tell'''
-    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=300)
-    if r.returncode != 0:
-        print(f"{app} via AppleScript failed: {r.stderr.strip()}", file=sys.stderr)
-        if "understand" in r.stderr or "-1708" in r.stderr:
-            print(f"  {app} could not open the file. It is sandboxed: open the file once in {app} to grant access "
-                  "to its folder, or keep the project under Documents/Desktop.", file=sys.stderr)
-    return r.returncode == 0 and Path(out).exists()
+    for attempt in (1, 2):                    # Office often fails once while it is still starting up
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=300)
+        if r.returncode == 0 and Path(out).exists():
+            return True
+        if attempt == 1:
+            time.sleep(3)
+    return f"{app} (AppleScript): {explain(app, r.stderr)}"
+
 
 
 def win_office(src, out):
     if platform.system() != "Windows":
-        return False
+        return None
     if src.suffix.lower() == ".docx":
         ps = (f"$w=New-Object -ComObject Word.Application; $d=$w.Documents.Open('{src}'); "
               + f"$d.SaveAs([ref]'{out}',[ref]17); $d.Close(); $w.Quit()")
@@ -84,7 +106,8 @@ def win_office(src, out):
         ps = (f"$p=New-Object -ComObject PowerPoint.Application; $d=$p.Presentations.Open('{src}',$true,$false,$false); "
               f"$d.SaveAs('{out}',32); $d.Close(); $p.Quit()")
     r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=300)
-    return r.returncode == 0 and Path(out).exists()
+    return True if r.returncode == 0 and Path(out).exists() else f"Office (PowerShell COM): {(r.stderr or r.stdout).strip()[-300:]}"
+
 
 
 def main():
@@ -97,13 +120,23 @@ def main():
     # this path is the build output being regenerated, so clear it first
     if out.exists():
         out.unlink()
+    if not src.exists():
+        raise SystemExit(f"no such file: {src}")
+    failures = []
     for fn in (soffice, mac_office, win_office):
-        ok = fn(src, out)
-        if ok:
+        res = fn(src, out)
+        if res is True:
             print(f"wrote {out} via {fn.__name__}")
             return
-    print("no converter found (LibreOffice or Microsoft Office). Ask the user to open the file and "
-          "export it as PDF, or install LibreOffice.", file=sys.stderr)
+        if isinstance(res, str):
+            failures.append(res)
+    if failures:
+        print("no PDF made. Tried:\n  - " + "\n  - ".join(failures), file=sys.stderr)
+    else:
+        print("no converter installed (LibreOffice or Microsoft Office).", file=sys.stderr)
+    tip = (" For slides, export_slides.py makes the PDF from the HTML deck built from the same slides.json."
+           if src.suffix.lower() == ".pptx" else "")
+    print("Ask the user to open the file and use File → Save as PDF, or install LibreOffice." + tip, file=sys.stderr)
     sys.exit(2)
 
 

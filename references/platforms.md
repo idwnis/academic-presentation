@@ -28,14 +28,17 @@ The skill is plain files: `SKILL.md`, references, and Python 3 scripts. It follo
 
 ## Requirements
 
-- Python 3.9+ with: `pymupdf`, `python-docx`, `python-pptx`, `pillow`, `fonttools`, `brotli` (for woff2). Install with `pip install pymupdf python-docx python-pptx pillow fonttools brotli`, and ask before installing.
+- Python 3.9+ with the packages in `requirements.txt` (`pymupdf`, `python-docx`, `python-pptx`, `pillow`, `fonttools`, `brotli` for woff2, `matplotlib` for equations). Install with `pip install -r requirements.txt`, and ask before installing.
 - For PDF export: LibreOffice, or Microsoft Word/PowerPoint (macOS or Windows), and Chrome/Chromium/Edge for the HTML deck.
 - Optional: `tesseract` with `fas`/`ara` language data for scanned sources.
 
-Check at the start of stage 5 with `python3 <skill>/scripts/doctor.py`. It prints what is present and the one command for each missing piece.
+Check at the start of the project with `python3 <skill>/scripts/doctor.py`. It prints what is present and the one command for each missing piece.
 
 ## Sandboxes
 
+Run `scripts/doctor.py`: its last section lists which outputs and checks work on this machine.
+
+- **Claude.ai and other hosted sandboxes** usually have Python but no Chrome and no office suite. There the skill still builds the .docx, the .pptx (with its fit check), the HTML deck, and runs the source and spec checks. It cannot render diagrams, measure the HTML deck, or make PDFs. Say this before stage 5, deliver the files, and ask the user to open them and check by eye.
 - No network: the bundled Inter + Vazirmatn still work. Other font pairs, web search and the logo need the user to supply the files.
 - No office suite: deliver the .docx/.pptx and ask the user to export the PDF. The HTML deck PDF still works with any Chromium.
 - Read-only home folder: set `XDG_CACHE_HOME` to a writable folder for the font cache.

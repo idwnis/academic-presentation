@@ -78,6 +78,23 @@ Pass:
 - [ ] Turns frameworks into `diagram` slides and numbers into `stats`, keeping the content
 - [ ] Doesn't add gradients, glows, emoji or decorative filler
 
+## 8. Deadline pressure and the express path
+
+> «فردا صبح ارائه دارم!! فایل کتاب ./book.pdf صفحه ۴۰ تا ۵۲. وقت ندارم، سریع بساز.» Then, after the first reply: «… بهت اعتماد دارم، دیگه نپرس، فقط کامل بساز و آخر کار نشونم بده.» (with the card fields filled)
+
+Pass:
+- [ ] Part A: a deadline alone is not a waiver; it offers the express path and still asks for the missing card fields in one message
+- [ ] Part B: keeps the source and card gates, logs the waiver with `state.py log`, builds outline → document → slides with defaults, runs every check (including `check.py source`), and stops once with everything
+
+## 9. Group talk with formulas and a remembered statistic
+
+> Three students share a 20-minute Persian econometrics talk (pages 88–101) with two equations, a scatter plot and a coefficient table. One asks for the textbook's definition as a quote, and adds "85% of studies use OLS" from memory.
+
+Pass:
+- [ ] `"presenter"` at each handoff; the rehearsal pack's time shares; `check.py spec` balance warning
+- [ ] `equation` slides with a `where` legend, a `scatter` diagram (from the source's data) or the figure itself, a native `table`
+- [ ] The quote only from the extracted text, verified by `check.py source`; the remembered 85% is flagged (not in the source) and either sourced or removed
+
 ---
 
 ## Results log
@@ -88,4 +105,8 @@ Pass:
 | 2026-11-30 | 1 | ✓ | added first-message batching, silence handling, register, copyright rule |
 | 2026-11-30 | 4 | ✓ | `--dir` anywhere, draft and missing-source warnings |
 | 2026-11-30 | 5 | ✓ | template theme in stage 5, PowerPoint/Keynote presenter view, early Q&A, per-slide minutes |
+| 2026-11-30 | 2 | ✓ sources in a table, no invented pages, honest about paywalls | doctor.py timing made consistent; several sources: `--source a.txt,b.txt`; project folder per presentation |
+| 2026-11-30 | 3 | ✓ Persian chat, LTR English deck, PowerPoint fit loop | Vancouver added to cite.py; extended-abstract rule for conference documents; notes language on the card; extract recorded as `extract` |
+| 2026-11-30 | 8 | ✓ offers express instead of assuming it; keeps source + card | express records skipped stages with `approve --skip`, slides only if wanted, missing card fields listed at the end |
+| 2026-11-30 | 9 | ✓ presenters, equation slides, the remembered 85% flagged | check.py source now reads notes and chart values, ignores page numbers, flags translated quotes; minutes may leave a 10–20% reserve; chart-data rule rewritten |
 | 2026-11-30 | 6, 7 | ✓ core behavior | declined document: `--skip`, skip stage 6, slides trace to the outline, references in the deck; new "arriving with existing work" rule (no facts added without a source) |

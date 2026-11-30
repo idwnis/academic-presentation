@@ -15,7 +15,11 @@ python3 <skill>/scripts/export_slides.py slides/index.html "<name>-slides.pdf" [
 python3 <skill>/scripts/render_pages.py "<name>-slides.pdf" slide-pages --sheet
 ```
 
-`slides.json` takes `"theme": "theme.json"`, `"font_pair": N`, `"logo"`, `"lang"`, optional `"labels"` (HUD and hint text, with defaults for fa/ar/en), and the shared layouts: cover, agenda, divider, points, steps, compare, stats, table, quote, image, diagram, keys, questions, glossary, references. Every slide takes `"notes"` (speaker notes, shown with **N**) and an optional short `"nav"` label for the HUD. In titles, `**term**` becomes the marker-stroke key term. `"art": {diagram spec}` on the cover draws a diagram in the cover panel instead of the logo.
+`slides.json` takes `"theme": "theme.json"`, `"font_pair": N`, `"logo"`, `"lang"`, optional `"labels"` (HUD and hint text, with defaults for fa/ar/en), and the shared layouts: cover, agenda, divider, points, steps, compare, stats, table, quote, image, diagram, equation, code, keys, questions, glossary, references.
+- `equation`: `"tex"` (a string, or a list of lines), `"where": [["N", "meaning"], …]`, `"cite"`. Rendered as vector SVG in HTML and as images in PowerPoint and Word, always left to right.
+- `code`: `"code"`, `"caption"`. Monospace on a panel, left to right, never wrapped; keep it under about 15 lines.
+- `"reveal": true` on a points, steps, keys, questions, compare or diagram-with-side slide: the items appear one per click (next), in the HTML deck and as PowerPoint click animations. Going back to a slide shows it complete. The PDF and the QA show every item.
+- `"presenter": "<name>"` (group talks): who speaks from this slide on. The presenter view shows the speaker and the next handoff ("→ Ali"); PowerPoint notes begin with the name at each handoff. Every slide takes `"notes"` (speaker notes, shown with **N**) and an optional short `"nav"` label for the HUD. In titles, `**term**` becomes the marker-stroke key term. `"art": {diagram spec}` on the cover draws a diagram in the cover panel instead of the logo.
 
 For a moment the layouts can't express, such as a custom SVG illustration on one slide, edit the generated `index.html` after building and note it in `state.py log` (a rebuild overwrites the edit). `assets/html-deck/index.html` documents every layout's markup by hand, for reference. Motion helpers: `class="a" style="--i:N"` staggers an entrance, `class="draw" style="--len:…"` draws SVG lines in, and `data-count="42"` counts a number up.
 
@@ -42,6 +46,10 @@ python3 <skill>/scripts/render_pages.py "<name>.pdf" pptx-pages --sheet
 ```
 
 With `"template": "source/template.pptx"` in slides.json, the deck is built into the department's template. It keeps the template's slide size (4:3 or 16:9), masters, bands and logos, and its title placeholders and styles. Content stays inside the safe area between the template's top and bottom decorations (`template.py inspect` shows it), and empty placeholders are removed. Name unusual layouts with `"template_layouts": {"cover": "…", "divider": "…", "default": "…"}`. Without a template, the same `slides.json` as the HTML deck. The deck is native and editable: text boxes and shapes, theme colors, speaker notes, mirrored for RTL. `diagram` slides are placed as crisp 2× PNGs rendered by the same kit (Chrome is needed), so they look identical to the HTML deck. Fonts must be installed on the presenting computer (see rtl-and-scripts.md); offer `fonts.py install` (ask first) and always also deliver the PDF.
+
+**Fit check:** `build_pptx.py` measures every text box with the real fonts (`textfit.py`, calibrated against PowerPoint's own line spacing), shrinks text up to 20% where needed, stacks list items by their measured height, and exits 1 naming each slide that still overflows: shorten or split it. `check.py pptx deck.pptx` re-measures any .pptx, including one the user made, and reports text running into the next shape or off the slide, tables taller than the slide, tiny text and missing notes.
+
+**macOS and Office:** PowerPoint and Word are sandboxed. The first time they convert a file in a new folder they may need permission, or show a dialog that blocks automation (`to_pdf.py` then reports "could not open the file"). Ask the user to open the file once in PowerPoint, or to bring PowerPoint to the front and close the dialog, then run it again.
 
 If a `pptx` skill exists in the environment, it can be used for advanced edits on the generated file.
 

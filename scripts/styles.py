@@ -2,7 +2,8 @@
 """Style system: suggest styles from the user's details, and expand a style into a full theme.
 
   python3 styles.py suggest --venue class --degree master --field management \
-      [--logo logo.png] [--brand "#1F3A5F"] [--tone formal|modern|bold] [--allow-effects] [--n 4]
+      [--logo logo.png] [--brand "#1F3A5F"] [--tone formal|modern|bold] [--allow-effects] [--images N] [--n 4]
+  (--images: how many usable figures the source gave; image-led styles need ≥ 3, since the skill uses no stock photos)
   python3 styles.py theme --style 56 [--accent-from-logo logo.png | --accent "#1F3A5F"] \
       --out-css slides/theme.css --out-json theme.json      (fonts: see fonts.py)
   python3 styles.py theme --bg "#FFFFFF" --ink "#19324D" --accent "#B8C7D9" ...   (custom palette)
@@ -120,6 +121,11 @@ def score(s, a):
     risky = RISKY_EFFECTS.intersection(s["effects"])
     if risky and not a.allow_effects:
         pts -= 4
+    if "image-led" in s["effects"] and a.images < 3:
+        # the skill has no stock photos: only the source's own figures. Without several, these styles look empty
+        pts -= 5
+    elif "image-led" in s["effects"]:
+        why.append(f"uses the source's {a.images} figures")
     if a.tone == "formal" and s["group"].startswith(("Bold", "Illustrative")):
         pts -= 2
     if a.tone == "bold" and s["group"].startswith("Bold"):
@@ -285,6 +291,7 @@ if __name__ == "__main__":
     p.add_argument("--brand")
     p.add_argument("--tone", default="")
     p.add_argument("--allow-effects", action="store_true")
+    p.add_argument("--images", type=int, default=0, help="usable figures/photos from the source (figures.json count)")
     p.add_argument("--n", type=int, default=4)
     p = sub.add_parser("theme")
     p.add_argument("--style", type=int)

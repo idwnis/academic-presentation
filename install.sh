@@ -33,7 +33,7 @@ for arg in "$@"; do
       echo "zip     $out"
       ;;
     --deps)
-      python3 -m pip install --user pymupdf python-docx python-pptx pillow fonttools brotli
+      python3 -m pip install --user -r "$SRC/requirements.txt"
       ;;
   esac
 done

@@ -22,8 +22,9 @@ if sys.version_info < (3, 9):
 
 print("Python packages")
 missing = []
+has = lambda m: importlib.util.find_spec(m) is not None   # noqa: E731
 for mod, pkg in (("fitz", "pymupdf"), ("docx", "python-docx"), ("pptx", "python-pptx"),
-                 ("PIL", "pillow"), ("fontTools", "fonttools"), ("brotli", "brotli")):
+                 ("PIL", "pillow"), ("fontTools", "fonttools"), ("brotli", "brotli"), ("matplotlib", "matplotlib")):
     if importlib.util.find_spec(mod):
         ok(pkg)
     else:
@@ -68,3 +69,25 @@ try:
     ok("network: other font pairs can be downloaded")
 except Exception:
     print("  · no network: only the bundled Inter + Vazirmatn pair is available")
+
+# ---------- what works here ----------
+from export_slides import browser as _browser  # noqa: E402
+chrome = bool(_browser())
+pdfkit = has("fitz")
+rows = [
+    ("Word document (.docx)", has("docx") and has("fontTools"), "python-docx, fonttools"),
+    ("PowerPoint deck (.pptx) + fit check", has("pptx") and has("fontTools"), "python-pptx, fonttools"),
+    ("HTML deck (build)", True, ""),
+    ("HTML deck QA (check.py deck), slide PDF, diagram PNGs, handouts", chrome and pdfkit, "Chrome/Chromium + pymupdf"),
+    ("Word/PowerPoint → PDF", office, "LibreOffice or Microsoft Office"),
+    ("Equations (mathrender.py)", has("matplotlib"), "pip install matplotlib"),
+    ("Source check, citations", True, ""),
+]
+print("\nWhat works on this machine")
+for name, yes, need in rows:
+    print(f"  {'✓' if yes else '✗'} {name}" + ("" if yes else f"  (needs {need})"))
+if not chrome:
+    print("  → Without a browser the agent cannot see or measure the HTML deck, and diagrams in Word/PowerPoint can't be"
+          " rendered. Build the files, say so before stage 5, and ask the user to open them and check by eye.")
+if not office:
+    print("  → Without an office suite there are no PDFs of the .docx/.pptx: the user exports them (File → Save as PDF).")

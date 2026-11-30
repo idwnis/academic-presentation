@@ -39,6 +39,12 @@ def parse_range(spec, maximum):
             pages.extend(range(int(a), int(b) + 1))
         elif part:
             pages.append(int(part))
+    bad = [p for p in pages if not 1 <= p <= maximum]
+    if bad and len(bad) == len(pages):
+        raise SystemExit(f"pages {spec} are outside this file, which has {maximum} PDF pages. With --printed, the "
+                         "numbers are the book's own; check the offset this script reports, or use PDF page numbers")
+    if bad:
+        print(f"! skipped pages outside the file (1–{maximum}): {', '.join(map(str, bad[:10]))}", file=sys.stderr)
     return [p for p in pages if 1 <= p <= maximum]
 
 

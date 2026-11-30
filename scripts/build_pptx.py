@@ -41,6 +41,9 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from textfit import Fit  # noqa: E402
+
 RTL_LANGS = {"fa", "ar", "he", "ur", "ps", "ckb", "ug", "yi", "dv", "sd"}
 NATIVE_DIGITS = {"fa": "۰۱۲۳۴۵۶۷۸۹", "ur": "۰۱۲۳۴۵۶۷۸۹", "ps": "۰۱۲۳۴۵۶۷۸۹", "ar": "٠١٢٣٤٥٦٧٨٩"}
 LANG_TAG = {"fa": "fa-IR", "ar": "ar-SA", "he": "he-IL", "ur": "ur-PK", "en": "en-US"}
@@ -79,6 +82,9 @@ class Deck:
         self.rtl = self.primary in RTL_LANGS
         t = spec.get("theme")
         if isinstance(t, str):
+            if not (base / t).exists():
+                raise SystemExit(f"theme file not found: {base / t}. Make it with styles.py theme --style N "
+                                 f"--out-json {t}, or remove \"theme\" from the spec")
             t = json.loads((base / t).read_text(encoding="utf-8"))
         self.t = {**DEFAULT_THEME, **(t or {})}
         cat = json.loads((Path(__file__).resolve().parent.parent / "references" / "fonts.json").read_text(encoding="utf-8"))
@@ -114,6 +120,8 @@ class Deck:
         self.blank = self.prs.slide_layouts[6] if len(self.prs.slide_layouts) > 6 else self.prs.slide_layouts[-1]
         self.count = 0
         self.total = len(spec["slides"])
+        self.fit = Fit(self.font, office=True)
+        self.issues = []          # (slide, level, message): text that had to shrink, or still does not fit
 
     # ---------- helpers ----------
     def X(self, x, w):
@@ -147,8 +155,38 @@ class Deck:
         s = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, px(self.X(x, w)), px(y), px(w), px(1.5))
         s.fill.solid(); s.fill.fore_color.rgb = rgb(color or self.t["lineStrong"]); s.line.fill.background()
 
+    def pt(self, n):
+        """design px → points (UNIT changes with a template's slide size)"""
+        return n * UNIT / 12700
+
+    def need(self, content, size, w, line=None, after=0, bold=False):
+        """height in design px that this text needs in a box w px wide"""
+        items = content if isinstance(content, list) else [content]
+        items = [self.loc(i) for i in items]
+        h_pt = self.fit.height(items, size * TYPE_SCALE, self.pt(w), line or 1.0, after, bold)
+        return h_pt / self.pt(1)
+
+    def note(self, level, msg):
+        self.issues.append((self.count, level, msg))
+
+    def shrink(self, content, size, w, h, line=None, after=0, bold=False, floor=None):
+        """largest size ≤ size (down to the floor) at which the text fits h; reports what it did"""
+        floor = floor or (min(size, max(14, round(size * 0.8))) if size >= 16 else size)
+        s = size
+        while s > floor and self.need(content, s, w, line, after, bold) > h * 1.02:
+            s -= 1
+        snippet = re.sub(r"\s+", " ", str(content if not isinstance(content, list) else content[0]))[:40]
+        if self.need(content, s, w, line, after, bold) > h * 1.02:
+            self.note("error", f"text does not fit even at {s}px: «{snippet}…» needs "
+                               f"{self.need(content, s, w, line, after, bold):.0f}px, has {h:.0f}px. Shorten it or split the slide")
+        elif s < size:
+            self.note("info", f"shrunk {size}px → {s}px to fit: «{snippet}…»")
+        return s
+
     def text(self, slide, x, y, w, h, content, size=20, color=None, bold=False, font=None,
-             align=None, anchor="top", line=None, after=0):
+             align=None, anchor="top", line=None, after=0, fit=True):
+        if fit and content:
+            size = self.shrink(content, size, w, h, line, after, bold)
         tb = slide.shapes.add_textbox(px(self.X(x, w)), px(y), px(w), px(h))
         tf = tb.text_frame
         tf.word_wrap = True
@@ -227,15 +265,70 @@ class Deck:
                 return l
         return self.blank
 
+    def mark(self, slide):
+        """start of one reveal step: shapes added after this belong to it (see reveal())"""
+        self._steps.append(len(slide.shapes))
+
+    def mark_end(self, slide):
+        self._end = len(slide.shapes)
+
+    def reveal(self, slide, s):
+        """slides.json "reveal": true → each list item appears on click (PowerPoint, Keynote; Google Slides keeps
+        PowerPoint entrance animations as 'appear')"""
+        if not s.get("reveal") or not self._steps:
+            return
+        shapes = list(slide.shapes)
+        bounds = self._steps + [getattr(self, "_end", None) or len(shapes)]
+        groups = [[sh.shape_id for sh in shapes[a:b]] for a, b in zip(bounds[:-1], bounds[1:])]
+        groups = [g for g in groups if g]
+        from lxml import etree
+        P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+        ids = iter(range(3, 10000))
+        pars = []
+        for g in groups:
+            effects = []
+            for k, spid in enumerate(g):
+                a, b = next(ids), next(ids)
+                effects.append(
+                    f'<p:par><p:cTn id="{a}" presetID="1" presetClass="entr" presetSubtype="0" fill="hold" '
+                    f'nodeType="{"clickEffect" if k == 0 else "withEffect"}"><p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+                    f'<p:childTnLst><p:set><p:cBhvr><p:cTn id="{b}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/>'
+                    f'</p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl><p:attrNameLst><p:attrName>'
+                    f'style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to>'
+                    f'</p:set></p:childTnLst></p:cTn></p:par>')
+            o, i2 = next(ids), next(ids)
+            pars.append(f'<p:par><p:cTn id="{o}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>'
+                        f'<p:childTnLst><p:par><p:cTn id="{i2}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+                        f'<p:childTnLst>{"".join(effects)}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>')
+        xml = (f'<p:timing xmlns:p="{P_NS}"><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">'
+               f'<p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq">'
+               f'<p:childTnLst>{"".join(pars)}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0">'
+               f'<p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0">'
+               f'<p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par>'
+               f'</p:tnLst></p:timing>')
+        sld = slide._element
+        ext = sld.find(qn("p:extLst"))
+        node = etree.fromstring(xml)
+        if ext is not None:
+            ext.addprevious(node)
+        else:
+            sld.append(node)
+
     def new(self, s, background=None, kind="content"):
         self.count += 1
+        self._steps, self._end = [], None
         if self.tpl:
             slide = self.prs.slides.add_slide(self.layout_for(kind))
         else:
             slide = self.prs.slides.add_slide(self.blank)
             self.bg(slide, background or self.t["paper"])
-        if s.get("notes"):
-            slide.notes_slide.notes_text_frame.text = s["notes"]
+        who = s.get("presenter")
+        prev = getattr(self, "_who", None)
+        if who:
+            self._who = who
+        lead = f"[{self._who}] " if who and who != prev else ""         # group talks: the handoff shows in the notes
+        if s.get("notes") or lead:
+            slide.notes_slide.notes_text_frame.text = lead + s.get("notes", "")
         return slide
 
     def placeholder(self, slide, kinds):
@@ -281,7 +374,7 @@ class Deck:
         self.text(slide, W - 72 - 200, self.B - 56, 200, 24, n, size=10, color=color or self.t["ink3"],
                   align=None)
 
-    def header(self, slide, s, y=64):
+    def header(self, slide, s, y=64, width=1400):
         y = max(y, self.top + 40)
         ph = self.placeholder(slide, {"TITLE", "CENTER_TITLE"}) if self.tpl else None
         if ph is not None and s.get("title"):
@@ -292,10 +385,10 @@ class Deck:
                 y += 40
             return y
         if s.get("kicker"):
-            self.text(slide, 72, y, 1300, 28, s["kicker"], size=11, color=self.t["ink3"])
+            self.text(slide, 72, y, min(1300, width), 28, s["kicker"], size=11, color=self.t["ink3"])
             y += 36
         if s.get("title"):
-            self.text(slide, 72, y, 1400, 110, s["title"], size=32, font=self.hfont, line=1.15)
+            self.text(slide, 72, y, width, 110, s["title"], size=32, font=self.hfont, line=1.15)
             y += 120
         return y
 
@@ -347,6 +440,8 @@ class Deck:
                 self.text(sl, 860, y + 18, 668, 40, sub, size=13, color=self.t["ink3"])
             y += 72
             self.rule(sl, 72, y, 1456, self.t["line"])
+        if y > self.B - 40:
+            self.note("error", f"{len(s['items'])} agenda rows run {y - self.B + 40:.0f}px past the slide; use ≤ 7 rows")
         self.pageno(sl)
 
     def cover_tpl(self, s):
@@ -364,9 +459,20 @@ class Deck:
         if s.get("institute"):
             lines.append(" · ".join(x for x in (s["institute"], s.get("faculty")) if x))
         if lines:
-            # details sit at the foot of the safe area, clear of a title or subtitle that wraps
-            self.text(sl, 200, max(y, self.B - 48 - 40 * len(lines)), 1200, 40 * len(lines), lines, size=14,
-                      color=self.t["ink2"], align="center", after=4)
+            # details sit at the foot of the safe area, clear of a title or subtitle that wraps; place them by their
+            # measured height (a 4:3 template makes the same text taller relative to the grid)
+            hh = self.need(lines, 14, 1200, after=4)
+            dtop = self.B - 48 - hh
+            if sub is not None and s.get("subtitle") and to_px(sub.top + sub.height) > dtop - 16:
+                # templates draw the subtitle box far taller than one line: end it above the details
+                l, t, w = sub.left, sub.top, sub.width
+                sub.left, sub.top, sub.width = l, t, w
+                sub.height = max(px(60), px(dtop - 16) - t)
+                y = round(to_px(sub.top + sub.height)) + 16
+            size = self.shrink(lines, 14, 1200, self.B - 48 - y, after=4)
+            hh = self.need(lines, size, 1200, after=4)
+            self.text(sl, 200, max(y, self.B - 48 - hh), 1200, hh + 4, lines, size=size,
+                      color=self.t["ink2"], align="center", after=4, fit=False)
         self.drop_empty_placeholders(sl)
 
     def divider(self, s):
@@ -388,18 +494,46 @@ class Deck:
             self.text(sl, 72, 570, 1300, 80, s["subtitle"], size=18, color=self.t["onPanel2"])
         self.pageno(sl, self.t["onPanel2"])
 
+    def flow(self, entries, top, bottom, gap):
+        """stack entries [(content, size, width, line)] from top; every size shrinks together (to 80%) until the
+        stack fits above bottom. Returns the y of each entry, its height and the size factor used."""
+        for k in [1.0, 0.95, 0.9, 0.85, 0.8]:
+            hs = [self.need(c, max(12, round(sz * k)), w, ln) for c, sz, w, ln in entries]
+            if top + sum(hs) + gap * max(0, len(hs) - 1) <= bottom:
+                break
+        total = top + sum(hs) + gap * max(0, len(hs) - 1)
+        if total > bottom:
+            self.note("error", f"{len(entries)} blocks need {total - top:.0f}px, the slide has {bottom - top:.0f}px. "
+                               "Split the slide or move detail to the notes")
+        elif k < 1:
+            self.note("info", f"text set {round(k * 100)}% smaller to fit the slide")
+        ys, y = [], top
+        for h in hs:
+            ys.append(y)
+            y += h + gap
+        return ys, hs, k
+
     def points(self, s):
         sl = self.new(s)
         y = self.header(sl, s) + 8
+        bottom = self.B - (110 if s.get("cite") else 70)
+        entries, kinds = [], []
         for it in s["items"]:
             t, d = (it.get("text"), it.get("detail")) if isinstance(it, dict) else (it, None)
-            dot = sl.shapes.add_shape(MSO_SHAPE.OVAL, px(self.X(76, 10)), px(y + 16), px(10), px(10))
-            dot.fill.solid(); dot.fill.fore_color.rgb = rgb(self.t["ink3"]); dot.line.fill.background()
-            self.text(sl, 104, y, 1180, 50, t, size=20)
-            y += 52
+            entries.append((t, 20, 1180, None)); kinds.append("item")
             if d:
-                self.text(sl, 104, y - 6, 1180, 40, d, size=14, color=self.t["ink2"]); y += 40
-            y += 14
+                entries.append((d, 14, 1180, None)); kinds.append("detail")
+        ys, hs, k = self.flow(entries, y, bottom, 14)
+        for (c, sz, w, ln), kind, yy, hh in zip(entries, kinds, ys, hs):
+            size = max(12, round(sz * k))
+            if kind == "item":
+                self.mark(sl)
+                dot = sl.shapes.add_shape(MSO_SHAPE.OVAL, px(self.X(76, 10)), px(yy + size * 0.55), px(10), px(10))
+                dot.fill.solid(); dot.fill.fore_color.rgb = rgb(self.t["ink3"]); dot.line.fill.background()
+                self.text(sl, 104, yy, w, hh + 4, c, size=size, fit=False)
+            else:
+                self.text(sl, 104, yy - 8, w, hh + 4, c, size=size, color=self.t["ink2"], fit=False)
+        self.mark_end(sl)
         if s.get("cite"):
             self.text(sl, 72, self.B - 100, 1100, 28, s["cite"], size=10, color=self.t["ink3"])
         self.pageno(sl)
@@ -413,6 +547,7 @@ class Deck:
         w = (1456 - gap * (n - 1)) / n
         for i, it in enumerate(items):
             x = 72 + i * (w + gap)
+            self.mark(sl)
             c = sl.shapes.add_shape(MSO_SHAPE.OVAL, px(self.X(x, 48)), px(y), px(48), px(48))
             c.fill.solid(); c.fill.fore_color.rgb = rgb(self.t["panel"]); c.line.fill.background()
             tf = c.text_frame
@@ -421,6 +556,7 @@ class Deck:
                 self.rule(sl, x + 64, y + 24, w - 56)
             self.text(sl, x, y + 72, w, 40, it.get("title", ""), size=17, bold=True)
             self.text(sl, x, y + 116, w, 220, it.get("text", ""), size=13, color=self.t["ink2"], line=1.3)
+        self.mark_end(sl)
         self.pageno(sl)
 
     def compare(self, s):
@@ -428,6 +564,7 @@ class Deck:
         y = self.header(sl, s) + 16
         for k, side in enumerate(("left", "right")):
             d = s[side]
+            self.mark(sl)
             x = 72 + k * (716 + 24)
             dark = k == 1
             self.box(sl, x, y, 716, self.B - y - 110, self.t["panel"] if dark else self.t["raised"])
@@ -435,6 +572,7 @@ class Deck:
             fg2 = self.t["onPanel2"] if dark else self.t["ink2"]
             self.text(sl, x + 40, y + 36, 636, 44, d.get("title", ""), size=20, bold=True, color=fg)
             self.text(sl, x + 40, y + 100, 636, self.B - y - 260, d.get("items", []), size=15, color=fg2, line=1.3, after=10)
+        self.mark_end(sl)
         self.pageno(sl)
 
     def stats(self, s):
@@ -477,6 +615,13 @@ class Deck:
                 tf = c.text_frame
                 self.fill_para(tf.paragraphs[0], val, 12 if not is_h else 12, self.t["onPanel"] if is_h else
                                (self.t["ink"] if j == 0 else self.t["ink2"]), is_h or j == 0, None, None, None, 0)
+        # PowerPoint grows rows to fit their text, so a long table silently runs off the slide: measure it
+        colw = 1456 / nc - 32
+        need = sum(max(self.need(str(v), 12, colw, bold=(header and i == 0) or j == 0) for j, v in enumerate(r)) + 16
+                   for i, r in enumerate(all_rows))
+        room = self.B - (110 if s.get("cite") else 70) - y
+        if need > room:
+            self.note("error", f"table needs about {need:.0f}px, the slide has {room:.0f}px: split the rows over two slides")
         if s.get("cite"):
             self.text(sl, 72, self.B - 100, 1100, 28, s["cite"], size=10, color=self.t["ink3"])
         self.pageno(sl)
@@ -521,24 +666,96 @@ class Deck:
         from build_docx import diagram_alt
         alt(pic, s.get("alt") or diagram_alt(s["diagram"]))
         if side:
-            yy = y + 40
-            for it in side:
+            sw = 1456 - w - 80
+            ys, hs, k = self.flow([(it, 16, sw, 1.3) for it in side], y + 40, self.B - 110, 24)
+            for it, yy, hh in zip(side, ys, hs):
+                self.mark(sl)
                 dot = sl.shapes.add_shape(MSO_SHAPE.OVAL, px(self.X(76, 10)), px(yy + 14), px(10), px(10))
                 dot.fill.solid(); dot.fill.fore_color.rgb = rgb(self.t["ink3"]); dot.line.fill.background()
-                self.text(sl, 100, yy, 1456 - w - 80, 80, it, size=16, line=1.3)
-                yy += 84
+                self.text(sl, 100, yy, sw, hh + 4, it, size=max(12, round(16 * k)), line=1.3, fit=False)
+            self.mark_end(sl)
         if s.get("cite"):
+            self.text(sl, 72, self.B - 100, 1100, 28, s["cite"], size=10, color=self.t["ink3"])
+        self.pageno(sl)
+
+    def equation(self, s):
+        """TeX rendered to transparent PNG (mathrender.py), centred, left to right; symbol legend below"""
+        import mathrender as M
+        sl = self.new(s)
+        y = self.header(sl, s) + 24
+        lines = s["tex"] if isinstance(s["tex"], list) else [s["tex"]]
+        where = s.get("where", [])
+        bottom = self.B - (110 if s.get("cite") else 70)
+        pngs = []
+        for tex in lines:
+            err = M.check(tex)
+            if err:
+                raise SystemExit(f"equation cannot be typeset: {tex!r}: {err}")
+            pngs.append(M.cached_png(tex, self.base / ".equations", self.t["ink"], 40))
+        eq_h = sum(h for _, _, h in pngs) / self.pt(1) + 24 * (len(pngs) - 1)
+        room = bottom - y - (len(where) * 52 + (32 if where else 0))
+        k = min(1.0, room / eq_h if eq_h else 1, min((1456 / (w / self.pt(1)) for _, w, _ in pngs), default=1))
+        if k < 0.6:
+            self.note("error", f"equation block needs {eq_h:.0f}px, has {room:.0f}px: split it over two slides")
+        for png, w_pt, h_pt in pngs:
+            w, h = w_pt / self.pt(1) * k, h_pt / self.pt(1) * k
+            pic = sl.shapes.add_picture(str(png), px((W - w) / 2), px(y), px(w), px(h))
+            alt(pic, png.stem)
+            y += h + 24
+        y += 8
+        for sym, meaning in where:
+            spng, sw, sh = M.cached_png(sym, self.base / ".equations", self.t["ink"], 24)
+            w, h = sw / self.pt(1), sh / self.pt(1)
+            x_sym = 560 - w if not self.rtl else W - 560
+            sl.shapes.add_picture(str(spng), px(x_sym), px(y + (40 - h) / 2), px(w), px(h))
+            self.text(sl, 592, y + 4, 860, 40, meaning, size=17, color=self.t["ink2"])
+            y += 52
+        if s.get("cite"):
+            self.text(sl, 72, self.B - 100, 1100, 28, s["cite"], size=10, color=self.t["ink3"])
+        self.pageno(sl)
+
+    def code(self, s):
+        """monospace block on a raised panel, left to right in every deck"""
+        sl = self.new(s)
+        y = self.header(sl, s) + 16
+        bottom = self.B - (110 if s.get("caption") or s.get("cite") else 70)
+        mono = (self.spec.get("mono_font", "Consolas"),) * 2
+        code = str(s["code"]).rstrip().replace("\t", "    ").split("\n")
+        self.box(sl, 72, y, 1456, bottom - y, self.t["raised"])
+        size = 16
+        while size > 11 and self.need(code, size, 1376, 1.25) > bottom - y - 64:
+            size -= 1
+        if self.need(code, size, 1376, 1.25) > bottom - y - 64:
+            self.note("error", f"code needs more room than the slide has at {size}px: show fewer lines")
+        tb = sl.shapes.add_textbox(px(112), px(y + 32), px(1376), px(bottom - y - 64))
+        tf = tb.text_frame; tf.word_wrap = True
+        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+        for i, line in enumerate(code):
+            p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            p.alignment = PP_ALIGN.LEFT
+            p.line_spacing = 1.25
+            p._p.get_or_add_pPr().set("rtl", "0")
+            r = p.add_run(); r.text = line or " "
+            r.font.size = Pt(round(size * TYPE_SCALE, 1)); r.font.color.rgb = rgb(self.t["ink"])
+            rPr = r._r.get_or_add_rPr()
+            for tag in ("a:latin", "a:cs"):
+                el = rPr.makeelement(qn(tag), {"typeface": mono[0]}); rPr.append(el)
+        if s.get("caption"):
+            self.text(sl, 72, self.B - 100, 1456, 28, s["caption"], size=11, color=self.t["ink3"])
+        elif s.get("cite"):
             self.text(sl, 72, self.B - 100, 1100, 28, s["cite"], size=10, color=self.t["ink3"])
         self.pageno(sl)
 
     def keys(self, s):
         sl = self.new(s)
-        y = self.header(sl, {"kicker": s.get("kicker"), "title": s.get("title")})
-        for i, it in enumerate(s["items"], 1):
-            self.rule(sl, 72, y, 820, self.t["line"])
-            self.text(sl, 72, y + 18, 50, 40, self.loc(str(i)), size=14, color=self.t["ink3"])
-            self.text(sl, 130, y + 14, 760, 80, it, size=15, color=self.t["ink2"], line=1.25)
-            y += 96
+        y = self.header(sl, {"kicker": s.get("kicker"), "title": s.get("title")}, width=820)
+        ys, hs, k = self.flow([(it, 15, 760, 1.25) for it in s["items"]], y + 14, self.B - 70, 30)
+        for i, (it, yy, hh) in enumerate(zip(s["items"], ys, hs), 1):
+            self.mark(sl)
+            self.rule(sl, 72, yy - 14, 820, self.t["line"])
+            self.text(sl, 72, yy + 4, 50, 40, self.loc(str(i)), size=14, color=self.t["ink3"], fit=False)
+            self.text(sl, 130, yy, 760, hh + 4, it, size=max(12, round(15 * k)), color=self.t["ink2"], line=1.25, fit=False)
+        self.mark_end(sl)
         top = max(64, self.top + 24)
         self.box(sl, 940, top, 588, self.B - 64 - top, self.t["panel"])
         if s.get("closing"):
@@ -551,12 +768,16 @@ class Deck:
     def questions(self, s):
         sl = self.new(s)
         y = self.header(sl, s) + 8
-        for i, q in enumerate(s["items"], 1):
-            self.rule(sl, 72, y, 1456, self.t["line"])
-            self.text(sl, 72, y + 26, 60, 40, self.loc(str(i)), size=14, color=self.t["ink3"])
-            self.text(sl, 150, y + 18, 1370, 90, q, size=22, line=1.25)
-            y += 110
-        self.rule(sl, 72, y, 1456, self.t["line"])
+        entries = [(q, 22, 1370, 1.25) for q in s["items"]]
+        ys, hs, k = self.flow(entries, y + 18, self.B - 70, 36)
+        for i, (q, yy, hh) in enumerate(zip(s["items"], ys, hs), 1):
+            self.mark(sl)
+            self.rule(sl, 72, yy - 18, 1456, self.t["line"])
+            self.text(sl, 72, yy + 8, 60, 40, self.loc(str(i)), size=14, color=self.t["ink3"], fit=False)
+            self.text(sl, 150, yy, 1370, hh + 4, q, size=max(12, round(22 * k)), line=1.25, fit=False)
+        self.mark_end(sl)
+        if ys:
+            self.rule(sl, 72, ys[-1] + hs[-1] + 18, 1456, self.t["line"])
         self.pageno(sl)
 
     def glossary(self, s):
@@ -571,6 +792,8 @@ class Deck:
                 self.text(sl, x, y + 12, 400, 36, term, size=15, bold=True)
                 self.text(sl, x + 410, y + 14, 294, 36, orig, size=12, color=self.t["ink3"])
                 y += 56
+                if y > self.B - 40:
+                    self.note("error", f"glossary column runs past the slide at «{term}»; use ≤ {2 * int((self.B - 40 - y0) / 56)} terms")
         self.pageno(sl)
 
     def references(self, s):
@@ -580,16 +803,27 @@ class Deck:
         self.pageno(sl)
 
     def build(self, out):
+        if not self.spec.get("slides"):
+            raise SystemExit("the spec has no slides")
         for s in self.spec["slides"]:
             fn = getattr(self, s["layout"], None)
             if not fn:
                 raise SystemExit(f"unknown layout: {s['layout']}")
             fn(s)
+            self.reveal(self.prs.slides[-1], s)
         self.prs.core_properties.title = next((s.get("title", "") for s in self.spec["slides"] if s["layout"] == "cover"), "")
         self.prs.core_properties.language = self.lang
         self.prs.save(out)
         print(f"wrote {out}: {self.count} slides, {'RTL' if self.rtl else 'LTR'}, fonts {self.font[0]} + {self.font[1]} "
               "(PowerPoint needs them installed: fonts.py install --pair N, after asking the user)")
+        errors = 0
+        for n, level, msg in self.issues:
+            mark = {"error": "✗", "info": "·"}[level]
+            errors += level == "error"
+            print(f"{mark} slide {n}: {msg}", file=sys.stderr if level == "error" else sys.stdout)
+        if errors:
+            print(f"{errors} slide(s) overflow. Fix the spec and rebuild; check.py pptx {out} re-measures.", file=sys.stderr)
+            sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-19324D.svg)](LICENSE)
 [![Agent Skill](https://img.shields.io/badge/Agent%20Skill-SKILL.md-0F7A6E.svg)](SKILL.md)
 [![RTL ready](https://img.shields.io/badge/RTL-Persian%20%C2%B7%20Arabic%20%C2%B7%20Hebrew-19324D.svg)](references/rtl-and-scripts.md)
-[![Evals](https://img.shields.io/badge/evals-23%20checks-0F7A6E.svg)](evals/)
+[![Evals](https://img.shields.io/badge/evals-29%20checks-0F7A6E.svg)](evals/)
 [![Python](https://img.shields.io/badge/python-3.9%2B-19324D.svg)](scripts/doctor.py)
 
 [Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Outputs](#outputs) · [Persian and RTL](#persian-and-rtl-support) · [FAQ](#faq) · [فارسی](#فارسی)
@@ -33,7 +33,7 @@ Most AI slide generators guess what you need and output a deck in one go. This s
 
 You approve every stage, so nothing is built on assumptions.
 
-It works with **Claude Code, Claude.ai and the Claude desktop app, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI** and any agent that can read a `SKILL.md` and run Python.
+It works with **Claude Code, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI** and any agent that can read a `SKILL.md` and run Python. On Claude.ai it runs with fewer checks ([see the FAQ](#faq)).
 
 ## Features
 
@@ -41,7 +41,7 @@ It works with **Claude Code, Claude.ai and the Claude desktop app, OpenAI Codex 
 - **Intake card:** collects the language, presenter, professor, institute (with its logo), degree, venue, duration and date in one message, and remembers them in `presentation.json` so the work can resume in a new chat or another agent.
 - **Venue standards:** timing, slide counts, structure and citation style for a class, seminar, defense, proposal or conference.
 - **Word + PDF document:** a designed, accessible document with a cover, contents, tables, diagrams, key points, Q&A, glossary and references, with embedded fonts and PDF bookmarks.
-- **Slides on any platform:**
+- **Slides on many platforms:**
   - an interactive **HTML deck** (the default), with a spring-physics engine, swipe and keyboard navigation, and a presenter view with notes and a timer
   - **impress.js**
   - **PowerPoint (.pptx)**, which also builds into your faculty template
@@ -50,12 +50,19 @@ It works with **Claude Code, Claude.ai and the Claude desktop app, OpenAI Codex 
   - **PDF**
 - **Style suggestions:** 80 presentation design systems (Swiss, Modern Academic, Editorial, Scientific, Consulting, Bauhaus and more) scored for your venue, field and degree. You see previews and choose the style.
 - **Fonts:** 10 English + Persian pairings (Inter + Vazirmatn by default; also Estedad, Shabnam and Lalezar), downloaded and embedded automatically.
-- **Diagram kit:** cycle, matrix/SWOT, hierarchy, timeline, pyramid, Venn, process, bar and line charts, all native vector and direction-aware.
-- **References:** APA, IEEE and Chicago from a DOI (Crossref) or ISBN (Open Library, Google Books), plus Persian references.
+- **Diagram kit:** cycle, matrix/SWOT, hierarchy, timeline, pyramid, Venn, process, bar, line, scatter (with a trend line) and donut charts, all native vector and direction-aware.
+- **Equations and code:** TeX equations with a symbol legend, typeset without a LaTeX install, and monospace code slides, in HTML, PowerPoint and Word. Both stay left to right in Persian decks.
+- **References:** APA, IEEE and Chicago from a DOI (Crossref), an ISBN (Open Library, Google Books) or a BibTeX export from Zotero or Mendeley, plus Persian references.
+- **Source fidelity check:** every quotation, number and cited page is matched against the pages you approved. An invented quote fails the build.
+- **Step-by-step reveal:** bullets appear one per click, in the HTML deck and as PowerPoint animations.
+- **Group presentations:** each student's sections, handoffs in the presenter view and notes, and each person's share of the time in the rehearsal pack.
+- **Express path:** when you say so, it keeps only the source and intake approvals and shows you everything at the end.
 - **Rehearsal pack:** a timed speaker script, likely questions with answers, and a checklist.
 - **Handouts:** notes pages, 3-up with writing lines, and 6-up.
 - **Quality checks:**
   - text overflow, clipping, contrast, density and missing citations, measured in a real browser
+  - PowerPoint text measured with the real fonts: shrunk to fit, or the build fails with the slide number
+  - minutes that don't add up to the talk length, and missing speaker notes
   - Persian orthography (half-spaces, ی/ک, ezafe)
   - fonts and PDF accessibility
 - **Design rules** adapted from Apple's interface principles and *unslop*: no gradients for decoration, no emoji bullets, no walls of text.
@@ -81,7 +88,7 @@ Then ask your agent, in any language:
 
 | Need | For |
 |------|-----|
-| Python 3.9+ with `pymupdf python-docx python-pptx pillow fonttools brotli` | everything (`install.sh --deps`) |
+| Python 3.9+ with the packages in [`requirements.txt`](requirements.txt) | everything (`install.sh --deps`) |
 | Google Chrome, Chromium, Edge or Brave | HTML deck QA, slide PDF, diagrams, handouts |
 | Microsoft Word/PowerPoint or LibreOffice | Word and PowerPoint → PDF |
 | Tesseract (optional) | OCR for scanned books |
@@ -119,7 +126,7 @@ The conversation stays in your language. The **document and slide direction foll
 | PDF document | `scripts/to_pdf.py` + `accessible.py` | bookmarks from headings, language, title, RTL reading order |
 | HTML deck | `scripts/build_html.py` | offline, no CDN; fullscreen (F), notes (N), presenter view (P) with a timer (T) |
 | impress.js | `build_html.py --engine impress` | 3D canvas with mirrored arrows for RTL |
-| PowerPoint `.pptx` | `scripts/build_pptx.py` | native tables and charts, speaker notes, builds into a faculty `.pptx` template |
+| PowerPoint `.pptx` | `scripts/build_pptx.py` | native tables, speaker notes, click reveals, text fitted with the real fonts, builds into a faculty `.pptx` template |
 | Google Slides / Keynote | via `.pptx` | font guidance for each platform |
 | Slide PDF | `scripts/export_slides.py` | tagged PDF with an outline of slide titles |
 | Handouts | `scripts/handout.py` | notes, 3-up, 6-up |
@@ -143,7 +150,7 @@ Details: [`references/rtl-and-scripts.md`](references/rtl-and-scripts.md).
 ```text
 SKILL.md                 the workflow, gates and rules the agent follows
 references/              intake, standards, document, styles (80), fonts (10 pairs), slide design, RTL, diagrams, platforms
-scripts/                 22 Python tools: extract, build (docx/pptx/html), check, cite, state, handout, accessibility …
+scripts/                 24 Python tools: extract, build (docx/pptx/html), check, cite, state, handout, accessibility …
 assets/html-deck/        the direction-aware slide engine, presenter view, impress.js
 assets/fonts/            Inter + Vazirmatn (SIL OFL)
 evals/                   run.py regression suite (23 checks) + agent-behavior scenarios
@@ -155,11 +162,11 @@ install.sh               links the skill into Claude, Codex, Gemini and ~/.agent
 ## Testing
 
 ```bash
-python3 evals/run.py           # 23 checks: fixture books in Persian and English through every script
+python3 evals/run.py           # 29 checks: fixture books in Persian and English through every script
 python3 evals/run.py --quick   # skip Office and network
 ```
 
-[`evals/scenarios.md`](evals/scenarios.md) holds seven agent-behavior scenarios (a silent student, no source, an English deck for a Persian speaker, resuming in a new chat, a faculty template, slides only, a bullet-heavy draft), with pass criteria and a results log. Run them after you edit `SKILL.md`.
+[`evals/scenarios.md`](evals/scenarios.md) holds nine agent-behavior scenarios (a silent student, no source, an English deck for a Persian speaker, resuming in a new chat, a faculty template, slides only, a bullet-heavy draft, deadline pressure, a group talk with formulas), with pass criteria and a results log. Run them after you edit `SKILL.md`.
 
 ## FAQ
 
@@ -176,7 +183,10 @@ Yes. Direction, digits and fonts follow the presentation language. Persian has t
 Yes. The HTML deck bundles its fonts and engine, so it runs from a folder or a USB stick.
 
 **Which agents are supported?**
-Any agent that reads Agent Skills: Claude Code, Claude.ai, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI, and others that use `~/.agents/skills`. It is developed and tested in Claude Code on macOS. Reports from other agents are welcome.
+Any agent that reads Agent Skills: Claude Code, OpenAI Codex CLI, Gemini CLI, GitHub Copilot CLI, and others that use `~/.agents/skills`. It is developed and tested in Claude Code on macOS. Reports from other agents are welcome.
+
+**Does it work on Claude.ai?**
+Partly. Claude.ai's sandbox has Python but usually no Chrome and no Office. There the skill builds the Word document, the PowerPoint deck (with its fit check) and the HTML deck, and runs the source and spec checks. It cannot render diagrams, measure the HTML deck or make PDFs. `scripts/doctor.py` lists what works on any machine, and the agent tells you before it builds the document.
 
 ## Identity
 

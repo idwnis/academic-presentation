@@ -25,6 +25,10 @@ Use it as a `diagram` slide in slides.json or a `diagram` block in doc.json:
 | `process` | linear steps that hand over to each other: decision-making, research method | `items[{title,text}]` | 3–6 steps; use the `steps` layout when each step needs 2 lines of text |
 | `bars` | ranked comparison of one measure | `items[{label,value}]`, `unit`, `highlight`, `sort` | ≤ 8 bars; one highlighted |
 | `line` | a trend over time | `labels[]`, `series[{name,values}]`, `highlight`, `unit` | ≤ 4 series; one highlighted |
+| `scatter` | a relationship between two measures (correlation, a dose–response, a regression the source reports) | `points[{x,y,label}]`, `x_label`, `y_label`, `trend`, `highlight` | ≤ 40 points; label only the ones you talk about; `trend` draws the least-squares line |
+| `pie` | parts of one whole, when the parts are few and the share is the point | `items[{label,value}]`, `unit`, `highlight` | 2–6 parts; otherwise use `bars` |
+
+Axes in `line` and `scatter` keep left → right in RTL decks (as Persian and Arabic textbooks print them); every other kind mirrors. Numbers use native digits and the Persian decimal separator (٫).
 
 ## Rules
 
@@ -33,7 +37,7 @@ Use it as a `diagram` slide in slides.json or a `diagram` block in doc.json:
 - Labels are short (titles of 1–4 words, text of ≤ 8 words). The explanation goes in `side` points or the notes.
 - Direction: in RTL decks every kind mirrors (stages run right → left, the matrix "high" end flips, the org chart order mirrors). The exception is `line`: time axes stay left → right, as Persian and Arabic academic publications usually print them. Pass `"mirror": true` to flip it.
 - Charts follow data-viz basics: zero-based bars, units stated, no 3D, no rainbow series, direct labels instead of legends.
-- Data that needs a real statistical chart (scatter, box plot, regression) goes in as an `image` slide made with the user's own tool. Never make up data.
+- `bars`, `line`, `scatter` and `pie` need the numbers printed in the source (a table, or values in the text); `check.py source` flags chart values it can't find. When the source has only the figure, use the figure itself as an `image` slide (`extract_figures.py`). Charts the kit doesn't draw (box plots, forest plots) also go in as images. Never make up or estimate data from a picture.
 
 ## Rendering outside the builders
 
