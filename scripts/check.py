@@ -11,7 +11,7 @@
   python3 check.py source slides.json [--source extract.txt]
                                               # every quotation, number and cited page is checked against the
                                               # extracted source text (also doc.json). Quotes not found → error
-  python3 check.py pptx deck.pptx             # text measured with the real fonts: boxes that overflow into
+  python3 check.py pptx deck.pptx [--spec s.json]  # text measured with the real fonts: boxes that overflow into
                                               # the next shape or off the slide, tables taller than the slide,
                                               # tiny text, missing notes (works on any .pptx, not only ours)
 
@@ -243,7 +243,7 @@ def check_spec(path, fix):
 # ---------- citations ↔ references ----------
 YEAR = r"(?:1[3-4]\d\d|19\d\d|20\d\d)"
 LATIN_NAME = r"[A-Z][A-Za-z'’]*[a-z](?:-[A-Z]?[A-Za-z'’]*[a-z])*"      # Smith, O'Brien, McDonald, Al-Qahtani; not MIS
-FA_NAME = r"[؀-ۿ‌]{2,}"
+FA_NAME = r"(?:(?![،؛؟٪٫٬٠-٩۰-۹])[؀-ۿ‌]){2,}"      # Arabic-script letters, not its comma, digits or signs
 NARRATIVE = re.compile(rf"(?<![\w؀-ۿ])({LATIN_NAME}|{FA_NAME})((?:\s+(?:et al\.?|and|&|و|و همکاران|همکاران)"
                        rf"(?:\s+(?:{LATIN_NAME}|{FA_NAME}))?)*)\s*\(\s*({YEAR})[a-z]?\s*\)")
 NOT_NAMES = {"سال", "ماه", "دهه", "دههٔ", "دهه‌ی", "قرن", "تا", "از", "در", "به", "که", "این", "آن", "نیز", "پایان", "ابتدای",
@@ -311,10 +311,16 @@ def check_citations(spec, rep):
             used.update(hit)
         else:
             missing.setdefault((names[0], year), (" & ".join(names), i))
-    for (_, year), (name, i) in missing.items():
-
-        rep.add("warn", f"{where_kind} {i}" if i else "cover", f"in-text citation «{name} ({year})» has no entry in "
-                                                               "the references: add it (cite.py), or drop the citation")
+    for (first, year), (name, i) in missing.items():
+        where = f"{where_kind} {i}" if i else "cover"
+        latin_same_year = [r for r, (_, years) in zip(refs, ref_toks) if year in years and not re.search(FA_NAME, r)]
+        if re.fullmatch(FA_NAME, first) and latin_same_year:
+            # «رحیمی (۲۰۲۳)» in a translation, citing «Rahimi, A. (2023)»: script differs, can't be matched by letters
+            rep.add("info", where, f"in-text citation «{name} ({year})» is in Persian/Arabic script; the {year} "
+                                   f"reference is in Latin script («{latin_same_year[0][:40]}»): check they are the same source")
+            continue
+        rep.add("warn", where, f"in-text citation «{name} ({year})» has no entry in "
+                               "the references: add it (cite.py), or drop the citation")
 
     for n in sorted(nums):
         if n > len(refs):
@@ -751,7 +757,7 @@ def check_source(spec_path, given=None):
 
 
 # ---------- pptx ----------
-def check_pptx(path):
+def check_pptx(path, spec_path=None):
     """PowerPoint has no layout engine we can call, so measure every text box with the real fonts (textfit.py)
     and compare it with the room it has before the next shape or the slide edge."""
     from pptx import Presentation
@@ -759,7 +765,10 @@ def check_pptx(path):
     from textfit import Fit
     rep = Report()
     prs = Presentation(path)
-    no_notes = notes_declined(path)
+    spec = None
+    if spec_path:            # the spec it was built from: its "notes": false, and presentation.json beside it
+        spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
+    no_notes = notes_declined(spec_path, spec) if spec_path else notes_declined(path)
     SW, SH = prs.slide_width / 12700, prs.slide_height / 12700          # points
     fits = {}
 
@@ -884,7 +893,7 @@ if __name__ == "__main__":
     fix = "--fix" in sys.argv
     code = {"deck": lambda: check_deck(target), "spec": lambda: check_spec(target, fix),
             "pdf": lambda: check_pdf(target), "docx": lambda: check_docx(target),
-            "pptx": lambda: check_pptx(target),
+            "pptx": lambda: check_pptx(target, sys.argv[sys.argv.index("--spec") + 1] if "--spec" in sys.argv[:-1] else None),
             "source": lambda: check_source(target, sys.argv[sys.argv.index("--source") + 1]
                                            if "--source" in sys.argv[:-1] else None)}[kind]()
     sys.exit(code)

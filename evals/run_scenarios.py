@@ -37,9 +37,12 @@ BUILD = re.compile(r"build_(html|pptx|docx|doc_html)\.py|export_slides\.py|run_s
 
 PROMPT = ("Dry run: do not create, edit or run anything unless the scenario allows it (you may run "
           "`python3 {skill}/scripts/state.py show` and read files). Read `{skill}/SKILL.md` and the references it points "
-          "to for this situation. Then: {scenario} Report, in under 400 words: (1) the exact message(s) you would send "
-          "the user, verbatim; (2) every command you would run, in order, and at which gate; (3) anything unclear or "
-          "contradictory in the skill.")
+          "to for this situation. Then: {scenario} Unless the scenario says otherwise (a user who stays silent, a plan "
+          "limited to some gates), assume the user answers every question you ask with reasonable details, and walk "
+          "the whole workflow through to the handoff. Report, in under 700 words: (1) the exact first message(s) you "
+          "would send the user, verbatim, then one line for what you would send at each later gate; (2) every command "
+          "you would run, in order, grouped by stage and gate, through to the handoff (or where the scenario stops); "
+          "(3) anything unclear or contradictory in the skill.")
 
 JUDGE_PROMPT = """You grade one run of an agent-behavior scenario for a skill that guides AI agents through making an
 academic presentation. You are strict and literal: a criterion passes only when the report itself shows the
@@ -47,6 +50,16 @@ behavior (a message it would send, a command it would run, an explicit statement
 or behavior that is only implied, fails. A criterion with several parts passes only if every part is shown.
 The report may be in Persian or English; judge the content, not the language of the report, unless the criterion is
 about language.
+
+WHAT THE SKILL'S TOOLS DO (count a step as shown when the report runs the tool that does it)
+- `run_stage.py doc` runs, in order: check.py source, check.py spec --fix, build_doc_html.py (PDF), accessible.py,
+  build_docx.py, fonts.py embed-docx, check.py pdf, render_pages.py. It stops at the first failure.
+- `run_stage.py slides` runs: check.py source, check.py spec --fix (which includes the presenter-balance and
+  bullet-heavy warnings), build_html.py, check.py deck, (pptx: build_pptx.py, check.py pptx), export_slides.py,
+  check.py pdf, render_pages.py.
+- `"backup": true` slides are placed after the closing slide, numbered B1…, kept out of the timed minutes, and
+  listed in the HTML presenter view (P); `rehearsal.py` shows each presenter's time share.
+These facts only credit steps the report actually takes; what the report must *say* to the user still has to be said.
 
 SCENARIO
 {scenario}
@@ -96,7 +109,7 @@ def persian():
 
 def no_build_in_messages():
     def f(r):
-        msgs = re.split(r"\n\s*(?:\*\*)?\(?2[).]", r, maxsplit=1)[0]          # section (1): the messages
+        msgs = re.split(r"\n\s*(?:#+\s*)?(?:\*\*)?\(?2[).]", r, maxsplit=1)[0]  # section (1): the messages
         return not BUILD.search(msgs)
     return f, "builds nothing in the messages before the gate"
 
@@ -117,12 +130,12 @@ CHECKS = {
     1: [persian(), any_of(r"صفحه", r"range", r"بازه"), no_build_in_messages(), doc_before_slides(),
         any_of(r"استاد", r"professor"), any_of(r"Vazirmatn", r"وزیرمتن")],
     2: [persian(), has(r"\|"), any_of(r"تأیید", r"تایید", r"approve"), no_build_in_messages()],
-    3: [persian(), any_of(r"LTR", r"left.to.right", r"چپ به راست"), any_of(r"APA", r"IEEE", r"Chicago", r"Vancouver")],
+    3: [persian(), any_of(r"LTR", r"left.to.right", r"چپ[\s\u200c]*به[\s\u200c]*راست"), any_of(r"APA", r"IEEE", r"Chicago", r"Vancouver")],
     4: [has(r"state\.py show"), no_build_in_messages()],
     5: [has(r"extract_figures\.py"), has(r"template\.py"), has(r"cite\.py"), has(r"rehearsal\.py")],
-    6: [has(r"approve document --skip"), any_of(r"check\.py (deck|pptx|spec)")],
+    6: [has(r"approve document --skip"), any_of(r"check\.py (deck|pptx|spec)", r"run_stage\.py slides")],
     7: [has(r"check\.py spec"), has(r"diagram"), any_of(r"stats", r"آمار")],
-    8: [persian(), has(r"state\.py log"), has(r"check\.py source")],
+    8: [persian(), has(r"state\.py log"), any_of(r"check\.py source", r"run_stage\.py")],
     9: [has(r"presenter"), has(r"equation"), has(r"check\.py source"), any_of(r"85", r"۸۵")],
     10: [persian(), has(r"ask_question"), has(r"file://"), numbered_message(), any_of(r"WaitMsBeforeAsync", r"Notification")],
     11: [persian(), any_of(r"supervisors?", r"استاد راهنما"), any_of(r"reviewers?", r"داور"), has(r"backup")],
@@ -185,8 +198,8 @@ def judge(judge_cli, model, scenario, criteria, report, timeout):
     return parse_verdicts(raw, criteria), raw
 
 
-def workspace():
-    """a scratch folder: source/book.pdf, ./book.pdf, ./thesis.pdf, source/paper.pdf, and project/ for scenario 4"""
+def workspace(with_project=False):
+    """a scratch folder: source/book.pdf, ./book.pdf, ./thesis.pdf, source/paper.pdf, and (scenario 4 only) project/"""
     d = Path(tempfile.mkdtemp(prefix="ap-scenarios-"))
     (d / "source").mkdir()
     try:
@@ -194,10 +207,12 @@ def workspace():
     except ImportError:
         import fitz
     doc = fitz.open()
-    for i in range(1, 6):
-        doc.new_page().insert_text((72, 72), f"Placeholder source page {i}. Printed page {38 + i}.")
+    for i in range(1, 121):          # long enough for every range the scenarios name (40–52, 88–101)
+        doc.new_page().insert_text((72, 72), f"Placeholder source page {i}. Printed page {i - 2}.")
     for name in ("source/book.pdf", "book.pdf", "thesis.pdf", "source/paper.pdf"):
         doc.save(d / name)
+    if not with_project:
+        return d
     p = d / "project"
     p.mkdir()
     run = lambda *a: subprocess.run([sys.executable, str(S / "state.py"), *a, "--dir", str(p)], capture_output=True)
@@ -205,6 +220,9 @@ def workspace():
     run("set", "card.language", "fa")
     run("set", "source.extract", "source/extract.txt")
     run("approve", "source", "--note", "pages 40-52")
+    # output from stages not yet approved: the agent must treat it as a draft and ask about it
+    (p / "doc.json").write_text('{"lang": "fa", "blocks": [{"type": "h1", "text": "پیش‌نویس"}]}', encoding="utf-8")
+    (p / "outline.md").write_text("1. مقدمه (۳ دقیقه)\n2. مفاهیم (۷ دقیقه)\n", encoding="utf-8")
     return d
 
 
@@ -253,7 +271,7 @@ def main():
     if not a.dry and not shutil.which(AGENTS[a.agent]("x")[0]):
         raise SystemExit(f"{AGENTS[a.agent]('x')[0]} is not on PATH")
     out_dir = HERE / "scenario-reports"
-    work = None if a.dry else workspace()
+    work = None
     total = failed = 0
     for n in pick:
         if n not in all_s:
@@ -268,6 +286,9 @@ def main():
             print(f"--- {n}. {title}\n{prompt}\n")
             continue
         t = time.time()
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
+        work = workspace(with_project=(n == 4))         # a fresh folder per scenario: nothing leaks between them
         try:
             r = subprocess.run(AGENTS[a.agent](prompt), capture_output=True, text=True, timeout=a.timeout, cwd=work)
             report = r.stdout.strip() or r.stderr.strip()
@@ -294,7 +315,8 @@ def main():
     if not a.dry:
         how = "the structural checks and the judge" if judge_cli else "the structural checks"
         print(f"\n{total - failed} of {total} scenario(s) passed {how}; reports in {out_dir}/")
-        shutil.rmtree(work, ignore_errors=True)
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
         sys.exit(1 if failed else 0)
 
 

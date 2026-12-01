@@ -100,7 +100,7 @@ def slides_stage(a):
     steps += [("build_html.py", html), ("check.py deck", [HERE / "check.py", "deck", Path(deck) / "index.html"])]
     if a.platform == "pptx":
         steps += [("build_pptx.py", [HERE / "build_pptx.py", spec, f"{out}.pptx"]),
-                  ("check.py pptx", [HERE / "check.py", "pptx", f"{out}.pptx"])]
+                  ("check.py pptx", [HERE / "check.py", "pptx", f"{out}.pptx", "--spec", spec])]
     steps += [
         ("export_slides.py → PDF", [HERE / "export_slides.py", Path(deck) / "index.html", pdf, "--spec", spec]),
         ("check.py pdf", [HERE / "check.py", "pdf", pdf]),

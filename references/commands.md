@@ -5,6 +5,8 @@ Every script, by task. Run them as `python3 <skill>/scripts/<name>`; each prints
 | Need | Command |
 |------|---------|
 | Extract pages 11–21 (printed numbers) | `extract_source.py book.pdf --pages 11-21 --printed --out source/extract.txt` (`--ocr-lang fas` for a fully scanned PDF; also .docx, .txt, .html or a URL) |
+| What this machine can produce | `doctor.py` (Chrome, Office, OCR, fonts: run once at the start) |
+| Style previews to choose from | `state.py card-json` (writes `card.json` from the confirmed card) → `preview_styles.py card.json --styles 56 14 7 17 --out previews` → show `previews/options.png` |
 | Suggest styles | `styles.py suggest --venue class --degree master --field management --logo logo.png` |
 | Theme files | `styles.py theme --style 56 --accent-from-logo logo.png --out-css slides/theme.css --out-json theme.json` |
 | Font pair for a style | `fonts.py pick --style 56` → `fonts.py css --pair 1 --dest slides/fonts --out slides/fonts.css [--mono]` (the builders do this themselves) |
@@ -31,5 +33,5 @@ Every script, by task. Run them as `python3 <skill>/scripts/<name>`; each prints
 | QA | `check.py source slides.json` · `check.py spec slides.json --fix` · `check.py deck slides/index.html` · `check.py pptx deck.pptx` · `check.py pdf file.pdf` · `check.py docx file.docx` |
 | One equation | `mathrender.py "\\frac{a}{b}" eq.png` (or `.svg`) |
 | Will this text fit? | `textfit.py "…" --size 23 --width 708` (points) |
-| Where are we? | `state.py show` (in the project folder; elsewhere it lists the projects below) · `state.py approve slides_decision --no` · `state.py reopen <stage>` |
+| Where are we? | `state.py show` (in the project folder; elsewhere it lists the projects below; `direction`, `slide_count` and an absent logo are filled from the card) · `state.py approve slides_decision --no` · `state.py reopen <stage>` |
 | Look at the result | `render_pages.py file.pdf pages --sheet`, then view `pages/sheet.png` |

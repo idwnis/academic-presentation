@@ -1,0 +1,16 @@
+=== page 1 ===
+Data-Driven Marketing in Small Firms. A short review written for testing. Firms now collect data at every step of the customer journey.
+=== page 2 ===
+Personalization means matching an offer to one customer. In the surveyed firms, 64% used purchase history to personalize email offers.
+=== page 3 ===
+Segmentation groups customers with similar needs. A typical retailer in the sample kept 12 segments and reviewed them every quarter.
+=== page 4 ===
+Prediction models estimate what a customer will buy next. Accuracy rose from 0.71 to 0.83 when firms added browsing data.
+=== page 5 ===
+Privacy rules limit what firms may store. Of 1,200 customers asked, 58% said they would share data for a clear benefit.
+=== page 6 ===
+Measurement closes the loop: every campaign is tested against a control group before it is scaled.
+=== page 7 ===
+Small firms face three barriers: skills, budget and data quality. Training budgets averaged 3.5% of marketing spend.
+=== page 8 ===
+Conclusion. Data supports marketing judgement; it does not replace it.

@@ -1138,6 +1138,10 @@ def _():
             elif sec and not _re.search(rf"^#+ {sec}\b", target.read_text(encoding="utf-8"), _re.M):
                 bad.append(f"{f.name}: references/{ref} §{sec}")
     assert not bad, bad
+    cmds = (ROOT / "references" / "commands.md").read_text(encoding="utf-8")
+    helpers = {"markup.py", "textfit.py", "fonts.py", "diagrams.py", "styles.py"}      # libraries, or listed by use
+    unlisted = [f.name for f in (ROOT / "scripts").glob("*.py") if f.name not in cmds and f.name not in helpers]
+    assert not unlisted, f"scripts missing from references/commands.md: {unlisted}"
 
 
 @test("slides match documents: ^N superscripts and English items in an RTL deck (HTML + PowerPoint)", has_browser)
@@ -1187,6 +1191,71 @@ def _():
         (d / "d.json").write_text(json.dumps({"lang": "fa", "blocks": [{"type": "p", "text": txt}]}, ensure_ascii=False), encoding="utf-8")
         out = sh(S / "check.py", "source", d / "d.json", "--source", d / "extract.txt", ok=(0, 1))
         assert ("is not in the source" in out) == warn, f"{txt}: {out}"
+
+
+def realrun(name, files):
+    """a real-run sample in its own folder (evals/fixtures/realrun-*: synthetic text, the structure of a real project)"""
+    d = W / f"rr-{name}"; d.mkdir(exist_ok=True)
+    for f in files:
+        shutil.copy2(FIX / f, d / f.replace(f"realrun-{name}-", "") if f.endswith("presentation.json") else d / f)
+    return d
+
+
+def stage_clean(out):
+    """run_stage output: every step passed, no warning anywhere"""
+    assert "passed in" in out and "stopped at" not in out, out[-1500:]
+    assert "warning(s)" not in out, "\n".join(l for l in out.splitlines() if "warning" in l or l.startswith("    !"))
+
+
+@test("real-run sample: bilingual ESP document (fa + English, ^N, inline citations) builds clean", has_browser)
+def _():
+    import re as _re
+    d = realrun("esp", ["realrun-esp-doc.json", "realrun-esp-extract.txt"])
+    sh(S / "styles.py", "theme", "--style", "14", "--out-json", d / "theme.json")
+    r = subprocess.run([sys.executable, str(S / "run_stage.py"), "doc", "realrun-esp-doc.json", "--out", "esp",
+                        "--source", "realrun-esp-extract.txt"], capture_output=True, text=True, cwd=d)
+    stage_clean(r.stdout + r.stderr)
+    h = (d / "doc" / "index.html").read_text(encoding="utf-8")
+    assert h.count('<p dir="ltr"') == 4 and h.count("<sup>") >= 6 and not _re.search(r"\^[0-9۰-۹]", h), "HTML bilingual/sup"
+    x = zipfile.ZipFile(d / "esp.docx").read("word/document.xml").decode("utf-8")
+    assert x.count('<w:bidi w:val="0"/>') >= 5 and x.count('w:val="superscript"') >= 6 and not _re.search(r"\^[0-9۰-۹]", x)
+
+
+@test("real-run sample: light style, dark transparent logo, notes declined: deck + pptx clean", has_browser)
+def _():
+    from PIL import Image, ImageDraw
+    d = realrun("closing", ["realrun-closing-slides.json", "realrun-closing-extract.txt", "realrun-closing-presentation.json"])
+    im = Image.new("RGBA", (240, 240), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse((20, 20, 220, 220), fill=(20, 30, 60, 255))
+    im.save(d / "logo-ink.png")
+    sh(S / "styles.py", "theme", "--style", "47", "--out-json", d / "theme-47.json")
+    spec = json.loads((d / "realrun-closing-slides.json").read_text(encoding="utf-8"))
+    spec.pop("notes")                         # notes declined through presentation.json alone, as in the real run
+    (d / "realrun-closing-slides.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    r = subprocess.run([sys.executable, str(S / "run_stage.py"), "slides", "realrun-closing-slides.json", "--platform",
+                        "pptx", "--out", "closing", "--source", "realrun-closing-extract.txt"],
+                       capture_output=True, text=True, cwd=d)
+    stage_clean(r.stdout + r.stderr)
+    h = (d / "slides" / "index.html").read_text(encoding="utf-8")
+    assert "logo-badge" in h.split('class="thanks"')[1].split("</div>")[0], "closing logo without its plate"
+
+
+@test("state.py: derived card fields (direction, slides, logo) and card-json for the previews")
+def _():
+    d = W / "proj-card"; d.mkdir(exist_ok=True)
+    sh(S / "state.py", "init", "--dir", d)
+    for k, v in (("card.language", "fa"), ("card.duration_min", "15"), ("card.title", "نقش **داده**"),
+                 ("card.presenters", "سارا"), ("card.professor", "دکتر الف"), ("card.institute", "none"),
+                 ("card.extras", '{"cover_line": "به نام خدا", "speaker_notes": false}')):
+        sh(S / "state.py", "set", k, v, "--dir", d)
+    card = json.loads((d / "presentation.json").read_text(encoding="utf-8"))["card"]
+    assert card["direction"] == "rtl" and card["slide_count"] == "about 10" and card["logo"] == "none", card
+    need = sh(S / "state.py", "show", "--dir", d).split("card fields still needed:")[-1].split("\n")[0]
+    assert not any(f in need for f in ("direction", "slide_count", "logo", "institute")), need
+    sh(S / "state.py", "card-json", "--dir", d)
+    cj = json.loads((d / "card.json").read_text(encoding="utf-8"))
+    assert cj["lang"] == "fa" and cj["top_line"] == "به نام خدا" and ["استاد درس", "دکتر الف"] in cj["facts"], cj
+    assert "institute" not in cj and "logo" not in cj, cj
 
 
 # ---------------------------------------------------------------- report

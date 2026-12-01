@@ -19,11 +19,11 @@ python3 <skill>/scripts/styles.py suggest --venue defense --degree master --fiel
 - Styles built on gradients, neon, glass or soft-shadow effects (Aurora, Cyberpunk, Glassmorphism, Neumorphism, Vaporwave, Y2K, AI/Generative) are pushed down. Offer them only when the user asks for something in that direction, and even then build the restrained version from slide-design.md.
 - `styles.py list [--group Minimal]` prints the whole catalog, if the user wants to browse.
 
-Use your judgment on the output. Swap a pick if the user's course or taste points elsewhere. One option should always be the safe academic choice (14 Modern Academic, 1 Swiss, 47 Swiss Editorial, 63 Scientific, or 56 Consulting for management courses).
+Use your judgment on the output. Swap a pick if the user's course or taste points elsewhere. One option should always be the safe academic choice (14 Modern Academic, 1 Swiss, 47 Swiss Editorial, 63 Scientific, or 56 McKinsey-Style Consulting for management courses).
 
 ## 2. Preview
 
-Write `card.json` from the intake card, then:
+Write `card.json` from the confirmed card (`state.py card-json`), then:
 
 ```
 python3 <skill>/scripts/preview_styles.py card.json --styles 56 14 7 17 --out previews

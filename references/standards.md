@@ -9,7 +9,7 @@ Defaults to apply when the institute gives no guideline. If web search is availa
 | Class presentation (bachelor) | 10–20 min | 1 per 1–1.5 min | + cover, agenda, summary, questions |
 | Class seminar (master/PhD) | 20–45 min | 1 per 1.5–2 min | deeper discussion, critique, own view |
 | Thesis proposal | 15–20 min | 12–18 | problem, gap, questions/hypotheses, method, timeline |
-| Thesis / dissertation defense | 20–30 min (+Q&A) | 15–25 | results-heavy; backup slides after the end |
+| Thesis / dissertation defense | 20–30 min (+Q&A) | 15–25 | results-heavy; backup slides after the end (not counted in slides or minutes) |
 | Conference talk | 10–15 min (+5 Q&A) | 8–12 | one message; ruthless cutting |
 | Workshop / lecture | 45–90 min | 1 per 2–3 min | activities, examples, checkpoints |
 

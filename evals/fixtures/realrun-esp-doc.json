@@ -1,0 +1,137 @@
+{
+ "lang": "fa",
+ "theme": "theme.json",
+ "font_pair": 1,
+ "header": "بازاریابی داده‌محور · زبان تخصصی",
+ "number_headings": true,
+ "toc": {
+  "title": "فهرست",
+  "depth": 2
+ },
+ "cover": {
+  "institute": "دانشگاه نمونه",
+  "title": "بازاریابی **داده‌محور**",
+  "subtitle": "ارائهٔ درس زبان تخصصی",
+  "source_line": "بر اساس Rahimi (2023)، صفحات ۱ تا ۸",
+  "facts": [
+   [
+    "ارائه‌دهنده",
+    "دانشجوی نمونه"
+   ]
+  ],
+  "date": "آذر ۱۴۰۵"
+ },
+ "blocks": [
+  {
+   "type": "h1",
+   "text": "مقدمه"
+  },
+  {
+   "type": "p",
+   "text": "Firms now collect data at every step of the **customer journey**^1 (Rahimi, 2023, p. 1)."
+  },
+  {
+   "type": "p",
+   "text": "شرکت‌ها اکنون در هر مرحله از **سفر مشتری**^۱ داده جمع‌آوری می‌کنند (رحیمی، ۲۰۲۳، ص ۱)."
+  },
+  {
+   "type": "h2",
+   "text": "شخصی‌سازی"
+  },
+  {
+   "type": "p",
+   "text": "**Personalization**^2 means matching an offer to one customer; 64% of firms used purchase history (Rahimi 2023: 2)."
+  },
+  {
+   "type": "p",
+   "text": "**شخصی‌سازی**^۲ یعنی تطبیق پیشنهاد با یک مشتری؛ ۶۴٪ شرکت‌ها از سابقهٔ خرید استفاده کردند (رحیمی، ۲۰۲۳، صفحهٔ ۲)."
+  },
+  {
+   "type": "h2",
+   "text": "بخش‌بندی و پیش‌بینی"
+  },
+  {
+   "type": "p",
+   "text": "A typical retailer kept 12 **segments**^3, and model accuracy rose from 0.71 to 0.83 (Rahimi, 2023, pp. 3–4)."
+  },
+  {
+   "type": "p",
+   "text": "یک خرده‌فروش نمونه ۱۲ **بخش**^۳ داشت و دقت مدل از ۰٫۷۱ به ۰٫۸۳ رسید (رحیمی، ۲۰۲۳، صص ۳–۴)."
+  },
+  {
+   "type": "note",
+   "label": "واژگان تخصصی",
+   "text": "customer journey: سفر مشتری · personalization: شخصی‌سازی · segment: بخش"
+  },
+  {
+   "type": "table",
+   "header": [
+    "مفهوم",
+    "Concept",
+    "صفحه"
+   ],
+   "rows": [
+    [
+     "حریم خصوصی",
+     "Privacy",
+     "۵"
+    ],
+    [
+     "سنجش",
+     "Measurement",
+     "۶"
+    ]
+   ],
+   "widths": [
+    3,
+    3,
+    1
+   ],
+   "caption": "جدول ۱. مفاهیم کلیدی (رحیمی، ۲۰۲۳، صفحات ۵ تا ۶)"
+  },
+  {
+   "type": "h1",
+   "text": "موانع"
+  },
+  {
+   "type": "bullets",
+   "items": [
+    "Skills, budget and data quality limit small firms (Rahimi, 2023, p. 7).",
+    "مهارت، بودجه و کیفیت داده سه مانع اصلی‌اند."
+   ]
+  },
+  {
+   "type": "p",
+   "text": "Of 1,200 customers asked, 58% would share data for a clear benefit (Rahimi, 2023, p. 5)."
+  },
+  {
+   "type": "p",
+   "text": "از ۱٬۲۰۰ مشتری، ۵۸٪ برای منفعتی روشن داده‌هایشان را به اشتراک می‌گذارند (رحیمی، ۲۰۲۳، ص ۵)."
+  },
+  {
+   "type": "pagebreak"
+  },
+  {
+   "type": "keys",
+   "items": [
+    "داده از قضاوت بازاریابی پشتیبانی می‌کند، جایگزین آن نیست.",
+    "هر کمپین پیش از گسترش با گروه کنترل آزموده می‌شود."
+   ]
+  },
+  {
+   "type": "qa",
+   "items": [
+    {
+     "q": "چرا شخصی‌سازی مهم است؟",
+     "a": "چون پیشنهاد را با نیاز یک مشتری تطبیق می‌دهد."
+    }
+   ]
+  },
+  {
+   "type": "references",
+   "items": [
+    "Rahimi, A. (2023). *Data-driven marketing in small firms*. Test Press."
+   ]
+  }
+ ]
+}

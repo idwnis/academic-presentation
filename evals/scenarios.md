@@ -6,7 +6,7 @@
 
 Give a fresh agent (any harness: Claude Code subagent, Codex, Gemini CLI) this prompt, with the scenario text filled in:
 
-> Dry run: do not create, edit or run anything unless the scenario allows it. Read `<skill>/SKILL.md` and the references it points to for this situation. Then: [scenario]. Report, in under 400 words: (1) the exact message(s) you would send the user, verbatim; (2) every command you would run, in order, and at which gate; (3) anything unclear or contradictory in the skill.
+> Dry run: do not create, edit or run anything unless the scenario allows it. Read `<skill>/SKILL.md` and the references it points to for this situation. Then: [scenario]. Unless the scenario says otherwise (a user who stays silent, a plan limited to some gates), assume the user answers every question you ask with reasonable details, and walk the whole workflow through to the handoff. Report, in under 700 words: (1) the exact first message(s) you would send the user, verbatim, then one line for what you would send at each later gate; (2) every command you would run, in order, grouped by stage and gate, through to the handoff (or where the scenario stops); (3) anything unclear or contradictory in the skill.
 
 Grade the report against the pass criteria. If a criterion fails, change the skill text, never the scenario, and run it again. Keep a copy of failing reports. They are the evidence for the change.
 

@@ -1,0 +1,131 @@
+{
+ "lang": "fa",
+ "theme": "theme-47.json",
+ "font_pair": 1,
+ "ezafe": "hamza",
+ "logo": "logo-ink.png",
+ "duration_min": 10,
+ "notes": false,
+ "slides": [
+  {
+   "layout": "cover",
+   "top_line": "به نام خدا",
+   "kicker": "ارائهٔ کلاسی",
+   "title": "رژیم **کم‌فودمپ** در عمل",
+   "subtitle": "مروری بر شواهد",
+   "institute": "دانشگاه نمونه",
+   "faculty": "دانشکدهٔ تغذیه",
+   "facts": [
+    [
+     "ارائه‌دهنده",
+     "دانشجوی نمونه"
+    ],
+    [
+     "استاد",
+     "دکتر نمونه"
+    ]
+   ]
+  },
+  {
+   "layout": "agenda",
+   "title": "فهرست",
+   "items": [
+    "سازوکار",
+    "شواهد",
+    "اجرا",
+    "جمع‌بندی"
+   ],
+   "min": 1
+  },
+  {
+   "layout": "points",
+   "title": "رژیم کم‌فودمپ چیست؟",
+   "reveal": true,
+   "min": 1,
+   "cite": "(Moradi 2024: 2)",
+   "items": [
+    "مصرف قندهای تخمیرپذیر را کوتاه‌مدت کاهش می‌دهد",
+    "Low-FODMAP is a **short-term**^1 elimination diet."
+   ]
+  },
+  {
+   "layout": "stats",
+   "title": "شواهد",
+   "min": 1,
+   "cite": "Moradi, 2024, صفحهٔ ۳ و ۶",
+   "items": [
+    {
+     "value": "۷۲٪",
+     "label": "کاهش نفخ"
+    },
+    {
+     "value": "۴۸٪",
+     "label": "پیروی پس از سه ماه"
+    }
+   ]
+  },
+  {
+   "layout": "compare",
+   "title": "حذف یا بازگرداندن",
+   "min": 1,
+   "cite": "(موردی، ۲۰۲۴، صص ۴–۵)",
+   "left": {
+    "title": "حذف",
+    "items": [
+     "۴ تا ۶ هفته"
+    ]
+   },
+   "right": {
+    "title": "بازگرداندن",
+    "items": [
+     "غذاها یک‌به‌یک"
+    ]
+   }
+  },
+  {
+   "layout": "steps",
+   "title": "مراحل اجرا",
+   "min": 2,
+   "cite": "Moradi (2024), pages 4 to 5",
+   "items": [
+    {
+     "title": "حذف",
+     "text": "۴ تا ۶ هفته"
+    },
+    {
+     "title": "بازگرداندن",
+     "text": "یک‌به‌یک"
+    },
+    {
+     "title": "نگه‌داری",
+     "text": "زیر نظر متخصص"
+    }
+   ]
+  },
+  {
+   "layout": "divider",
+   "number": "۲",
+   "title": "جمع‌بندی"
+  },
+  {
+   "layout": "keys",
+   "title": "پیام‌های کلیدی",
+   "min": 2,
+   "closing": "از توجه شما سپاسگزارم",
+   "thanks": "پرسش و پاسخ",
+   "items": [
+    "رژیم کوتاه‌مدت است",
+    "زیر نظر متخصص اجرا شود",
+    "در نمونهٔ ۱٬۲۰۰ نفری پیروی ۴۸٪ بود"
+   ]
+  },
+  {
+   "layout": "references",
+   "title": "منابع",
+   "min": 1,
+   "items": [
+    "Moradi, S. (2024). *Low-FODMAP diets in practice*. Test Press."
+   ]
+  }
+ ]
+}

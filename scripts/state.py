@@ -83,8 +83,30 @@ def card_facts(card, lang=None):
     return rows
 
 
+RTL_LANGS = ("fa", "ar", "ur", "ps", "ckb", "he", "iw", "ug", "yi", "dv", "sd")
+NONE_WORDS = ("none", "no", "-", "ندارد", "هیچ", "نیست", "لا يوجد")
+DERIVED = ("direction", "slide_count")      # filled from language and duration: never asked
+
+
+def is_none(v):
+    return isinstance(v, str) and v.strip().lower() in NONE_WORDS
+
+
+def derive(card):
+    """fill the fields the card derives instead of asking: direction from the language, slides from the minutes"""
+    lang = str(card.get("language") or "").lower().split("-")[0]
+    if lang and not card.get("direction"):
+        card["direction"] = "rtl" if lang in RTL_LANGS or lang in ("persian", "farsi", "arabic", "urdu", "hebrew",
+                                                                  "فارسی", "عربی") else "ltr"
+    m = card.get("duration_min")
+    if not card.get("slide_count") and str(m or "").strip().isdigit():
+        card["slide_count"] = f"about {max(4, round(int(m) / 1.5))}"
+    if is_none(card.get("institute")) and not card.get("logo"):
+        card["logo"] = "none"
+
+
 def missing_fields(card):
-    keys = [k for k in CARD if not (k == "professor" and is_committee(card))]
+    keys = [k for k in CARD if k not in DERIVED and not (k == "professor" and is_committee(card))]
     if is_committee(card):
         keys += COMMITTEE                  # "none" is an answer (no advisor); a blank is not
 
@@ -222,6 +244,8 @@ def cmd_set(a):
     except json.JSONDecodeError:
         v = a.value
     set_path(st, a.key, v)
+    if a.key.startswith("card."):
+        derive(st["card"])
     save(p, st)
     print(f"{a.key} = {json.dumps(v, ensure_ascii=False)}")
 
@@ -286,6 +310,24 @@ def cmd_facts(a):
     print(json.dumps(card_facts(st["card"], a.lang), ensure_ascii=False))
 
 
+def cmd_card_json(a):
+    """card.json for preview_styles.py, from the confirmed card: title, people, institute, logo"""
+    p, st = load(a)
+    c = st["card"]
+    lang = (c.get("language") or "en").split("-")[0]
+    lang = {"persian": "fa", "farsi": "fa", "فارسی": "fa", "arabic": "ar", "english": "en"}.get(lang.lower(), lang)
+    keep = lambda v: v if v and not is_none(v) else ""
+    out = {"lang": lang, "title": keep(c.get("title")), "kicker": keep(c.get("course")),
+           "facts": card_facts(c, lang), "institute": keep(c.get("institute")), "faculty": keep(c.get("faculty")),
+           "logo": keep(c.get("logo"))}
+    extras = c.get("extras") or {}
+    if isinstance(extras, dict) and extras.get("cover_line"):
+        out["top_line"] = extras["cover_line"]
+    dest = p.parent / a.out
+    dest.write_text(json.dumps({k: v for k, v in out.items() if v}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"wrote {dest}")
+
+
 def cmd_file(a):
     p, st = load(a)
     st["files"][a.role] = a.path
@@ -294,6 +336,8 @@ def cmd_file(a):
         src["extract"] = a.path             # keep `show` complete: the source block names its extract too
     elif a.role == "source" and not src.get("path"):
         src["path"] = a.path
+    elif a.role == "logo":
+        st["card"]["logo"] = a.path        # the approved logo is the card's logo
     save(p, st)
     print(f"file {a.role} = {a.path}")
 
@@ -323,8 +367,10 @@ if __name__ == "__main__":
     s.add_argument("--key", help="author surname(s) or short title that this source's citations contain, comma-separated")
     s.add_argument("--printed", action="store_true", help="the range uses printed page numbers")
     s = sub.add_parser("facts", parents=[common]); s.add_argument("--lang")
+    s = sub.add_parser("card-json", parents=[common]); s.add_argument("--out", default="card.json")
     a = ap.parse_args()
     {"init": cmd_init, "show": cmd_show, "set": cmd_set, "approve": cmd_approve, "reopen": cmd_reopen, "file": cmd_file,
-     "log": cmd_log, "add-source": cmd_add_source, "facts": cmd_facts}[a.cmd](a)
+     "log": cmd_log, "add-source": cmd_add_source, "facts": cmd_facts,
+     "card-json": cmd_card_json}[a.cmd](a)
 
     sys.exit(0)
