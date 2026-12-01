@@ -63,7 +63,7 @@ Paths in the spec are relative to the spec file. Write ASCII digits freely; the 
 
 **Superscripts:** `**term**^1`, `word^12` or `x^{2}` set the number (or the braced text) as a superscript in both builders: vocabulary markers, footnote numbers. `check.py spec --fix` leaves them alone.
 
-**Inline citations:** a page citation inside the text, «(Smith, 2023, pp. 11–12)» or «(…، صص ۱۱–۱۲)», counts as the block's cited pages for `check.py source` (checked against the extracted range) and its numbers are not treated as facts.
+**Inline citations:** a page citation inside the text, «(Smith, 2023, pp. 11–12)» or «(…، صص ۱۱–۱۲)», counts as the block's cited pages for `check.py source` (checked against the extracted range); its page numbers, and the year of an author-year citation («(Lee et al., 2021)», «Smith (2023)»), are not treated as facts. A year in the prose itself («between 2019 and 2021») is still checked.
 
 **Normalizer:** `check.py spec --fix` runs `fa_normalize.py` on Persian specs (letters, digits, half-spaces, punctuation, one ezafe style); set `"ezafe": "ye"` for «خانه‌ی» instead of the default «خانهٔ».
 

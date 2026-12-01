@@ -990,22 +990,28 @@ def _():
     assert not ST.logo_needs_plate(W / "logo-ink.png", {"dark": False}), "plate on light paper"
 
 
-@test("check.py source: inline page citations are not facts; out of range still caught")
+@test("check.py source: inline page citations and citation years are not facts; out of range still caught")
 def _():
     d = W / "inline-cite"; d.mkdir(exist_ok=True)
-    pages = "".join(f"=== page {i} ===\nPage {i} (2023) text about marketing and data use in firms.\n" for i in range(1, 14))
+    pages = "".join(f"=== page {i} ===\nPage {i} text about marketing and data use in firms.\n" for i in range(1, 14))
     (d / "extract.txt").write_text(pages, encoding="utf-8")
     sp = {"lang": "fa", "blocks": [
         {"type": "p", "text": "Firms use data well (Smith, 2023, pp. 11–12)."},
         {"type": "p", "text": "شرکت‌ها از داده استفاده می‌کنند (اسمیت، ۲۰۲۳، صص ۱۱–۱۲)."},
         {"type": "p", "text": "Lists too (pp. 5, 12 and 13)."}]}
     (d / "doc.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sp["blocks"].append({"type": "p", "text": "As Lee et al. (2021) and (Kim, 2019a; Park, 2020) show."})
+    (d / "doc.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
     out = sh(S / "check.py", "source", d / "doc.json", "--source", d / "extract.txt", ok=(0, 1))
-    assert "number" not in out.split("checked")[0] or "is not in the source" not in out, out
+    assert "is not in the source" not in out, out
+    sp["blocks"].append({"type": "p", "text": "Sales doubled between 2019, 2020 and 2021."})
+    (d / "doc3.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "source", d / "doc3.json", "--source", d / "extract.txt", ok=(0, 1))
+    assert "number 2020 is not in the source" in out, out      # years that are facts are still checked
     sp["blocks"].append({"type": "p", "text": "Far away (pp. 99–100)."})
     (d / "doc2.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
     out = sh(S / "check.py", "source", d / "doc2.json", "--source", d / "extract.txt", ok=(1,))
-    assert "block 4: cites page" in out and "outside the extracted pages" in out, out
+    assert "cites page 99, 100" in out and "outside the extracted pages" in out, out
 
 
 @test("bilingual doc: English paragraph is LTR, ^N is a superscript (HTML + Word)")
@@ -1074,7 +1080,7 @@ def _():
         if f.is_file() and not any(fnmatch.fnmatch(rel, pat) for pat in re.findall(r'"([^"]+)"', line)):
             names.append(rel)
     assert any(n.endswith("/SKILL.md") for n in names) and any("/scripts/" in n for n in names), names[:5]
-    bad = [n for n in names if "/.git/" in n or "/evals/" in n or n.endswith("/README.md") or "/brand/" in n]
+    bad = [n for n in names if "/.git/" in n or "/.github/" in n or "/evals/" in n or n.endswith("/README.md") or "/brand/" in n]
     assert not bad, bad[:5]
 
 

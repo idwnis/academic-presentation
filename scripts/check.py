@@ -477,6 +477,15 @@ _PG_N = r"[0-9۰-۹٠-٩]+(?:\s*[-–—]\s*[0-9۰-۹٠-٩]+)?"
 # a whole page citation, lists included: "pp. 5, 7", "صص ۳، ۵ و ۷", "pp. 11–12 and 14"
 PAGE_LIST_RE = re.compile(r"(?<![\w؀-ۿ])(?:صفحات|صفحه|صص|ص|pp?\.|pages?)\.?\s*" + _PG_N
                           + r"(?:\s*(?:[,،]|\band\b|&|(?<=\s)و(?=\s))\s*" + _PG_N + r")*", re.I)
+_YEAR = r"(?:1[89][0-9]{2}|20[0-9]{2}|1[34][0-9]{2}|[۱١][۸۹٨٩][۰-۹٠-٩]{2}|[۲٢][۰٠][۰-۹٠-٩]{2}|[۱١][۳۴٣٤][۰-۹٠-٩]{2})[a-z]?"
+# the year of an author-year citation is not a fact from the source: "(Smith, 2023, pp. 11–12)", "(Lee et al., 2021)",
+# "(اسمیت، ۲۰۲۳)", "Smith (2023)". A year after a word and a comma inside parentheses, or a year alone in parentheses
+# after a word; "in 2019, 2020 and 2021" stays checked (the comma follows a number, not a name)
+CITE_YEAR_RE = re.compile(r"([^\W\d_]\.?[,،]\s*)" + _YEAR + r"(?=[^()]*\))|([^\W\d_]\.?\s\()" + _YEAR + r"(?=\))")
+
+
+def strip_cite_years(t):
+    return CITE_YEAR_RE.sub(lambda m: (m.group(1) or m.group(2)) + " ", t)
 NUM_RE = re.compile(r"[0-9۰-۹٠-٩]+(?:[.,٫/][0-9۰-۹٠-٩]+)*\s*[%٪]?")
 SKIP_KEYS = {"cite", "number", "min", "nav", "layout", "path", "alt", "kind", "highlight", "key", "theme",
              "logo", "template", "lang", "font_pair", "duration_min", "presenter", "reveal", "tex", "code", "where",
@@ -696,7 +705,8 @@ def check_source(spec_path, given=None):
                 rep.add("warn", where, f"quotation is on {at}, but the slide cites {', '.join(map(str, sorted(cited)))}")
 
         for t in texts:
-            for n in NUM_RE.findall(PAGE_LIST_RE.sub(" ", t)):      # page numbers in citations are not facts
+            # page numbers and author-year years in citations are not facts
+            for n in NUM_RE.findall(strip_cite_years(PAGE_LIST_RE.sub(" ", t))):
                 v = ascii_digits(n).rstrip("%٪").strip().rstrip(".")
                 digits = re.sub(r"\D", "", v)
                 if len(digits) < 2 and "." not in v and "%" not in n and "٪" not in n:
