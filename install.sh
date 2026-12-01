@@ -29,7 +29,8 @@ for arg in "$@"; do
   case "$arg" in
     --zip)
       out="$(dirname "$SRC")/$NAME.zip"
-      (cd "$(dirname "$SRC")" && rm -f "$out" && zip -qr "$out" "$NAME" -x "*/__pycache__/*" "*.DS_Store" "*/brand/*")
+      (cd "$(dirname "$SRC")" && rm -f "$out" && zip -qr "$out" "$NAME" \
+        -x "*/__pycache__/*" "*.DS_Store" "*/brand/*" "*/.git/*" "*/.github/*" "*/.gitignore" "*/evals/*" "*/README.md" "*/install.sh")
       echo "zip     $out"
       ;;
     --deps)

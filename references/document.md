@@ -59,6 +59,14 @@ Equations are TeX in matplotlib's mathtext subset (fractions, roots, sums, integ
 
 Paths in the spec are relative to the spec file. Write ASCII digits freely; the builder converts digits to Persian/Arabic-Indic in Arabic-script paragraphs (`"digits": "latin"` turns that off) and leaves Latin-only lines (English references) LTR.
 
+**Bilingual documents** (an ESP / «زبان تخصصی» class: an English passage, then its translation): in an RTL document a `p` block or list item written wholly in Latin script is set left to right in both the PDF and the .docx, with its digits as written; no hand edits are needed. Mixed paragraphs stay RTL.
+
+**Superscripts:** `**term**^1`, `word^12` or `x^{2}` set the number (or the braced text) as a superscript in both builders: vocabulary markers, footnote numbers. `check.py spec --fix` leaves them alone.
+
+**Inline citations:** a page citation inside the text, «(Smith, 2023, pp. 11–12)» or «(…، صص ۱۱–۱۲)», counts as the block's cited pages for `check.py source` (checked against the extracted range); its page numbers, and the year of an author-year citation («(Lee et al., 2021)», «Smith (2023)»), are not treated as facts. A year in the prose itself («between 2019 and 2021») is still checked.
+
+**Normalizer:** `check.py spec --fix` runs `fa_normalize.py` on Persian specs (letters, digits, half-spaces, punctuation, one ezafe style); set `"ezafe": "ye"` for «خانه‌ی» instead of the default «خانهٔ».
+
 ## Build
 
 ```

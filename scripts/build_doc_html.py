@@ -29,6 +29,17 @@ import styles as S  # noqa: E402
 ASSETS = HERE.parent / "assets"
 ARABIC = re.compile(r"[؀-ۿ]")
 RTL_SCRIPT = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")  # Hebrew + Arabic script: direction
+LATIN = re.compile(r"[A-Za-z]")
+SUP_RE = re.compile(r"\^\{([^}]+)\}|(?<=\S)\^([0-9۰-۹٠-٩]+)")   # **term**^1, x^{2}: superscripts
+
+
+def ltr_text(rtl, s):
+    """an RTL document's paragraph written wholly in a Latin-script language (an English passage with its
+    translation below): set left to right, digits as written"""
+    s = str(s or "")
+    return bool(rtl and LATIN.search(s) and not RTL_SCRIPT.search(s))
+
+
 DEFAULT_THEME = {"paper": "#FFFFFF", "raised": "#F1F4F7", "ink": "#19324D", "ink2": "#3E5468", "ink3": "#5C6B79",
                  "accent": "#2A9D8F", "accentInk": "#1F7A6F", "panel": "#19324D", "onPanel": "#FFFFFF",
                  "onPanel2": "#B9C4CF", "line": "#E3E7EB", "lineStrong": "#CCD3DA"}
@@ -62,6 +73,7 @@ class Doc:
             s = html.escape(s)
         s = D.keep_ranges(s)            # «۵۵–۷۲.» never breaks at the dash or before the period
         s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
+        s = SUP_RE.sub(lambda m: f"<sup>{m.group(1) or m.group(2)}</sup>", s)
         return re.sub(r"(?<![*\w])\*([^*\s][^*]*?)\*(?![*\w])", r"<i>\1</i>", s)
 
     def asset(self, rel):
@@ -142,10 +154,12 @@ class Doc:
                     first_h1 = False
                 out.append(f'<h{level} id="{hid}"{cls}>{label}</h{level}>')
             elif t == "p":
-                out.append(f'<p{"" if b.get("justify", True) else " class=left"}>{self.t(b["text"])}</p>')
+                d = ' dir="ltr"' if ltr_text(self.rtl, b["text"]) else ""
+                out.append(f'<p{d}{"" if b.get("justify", True) else " class=left"}>{self.t(b["text"])}</p>')
             elif t in ("bullets", "numbers"):
                 tag, cls = ("ul", "b") if t == "bullets" else ("ol", "n")
-                out.append(f'<{tag} class="{cls}">' + "".join(f"<li>{self.t(i)}</li>" for i in b["items"]) + f"</{tag}>")
+                out.append(f'<{tag} class="{cls}">' + "".join(
+                    f'<li{" dir=ltr" if ltr_text(self.rtl, i) else ""}>{self.t(i)}</li>' for i in b["items"]) + f"</{tag}>")
             elif t == "table":
                 head = "".join(f"<th>{self.t(h)}</th>" for h in b.get("header", []))
                 rows = "".join("<tr>" + "".join(f"<td>{self.t(c)}</td>" for c in r) + "</tr>" for r in b["rows"])

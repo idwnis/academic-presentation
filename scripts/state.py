@@ -289,6 +289,11 @@ def cmd_facts(a):
 def cmd_file(a):
     p, st = load(a)
     st["files"][a.role] = a.path
+    src = st.setdefault("source", {})
+    if a.role == "extract" and not src.get("extract"):
+        src["extract"] = a.path             # keep `show` complete: the source block names its extract too
+    elif a.role == "source" and not src.get("path"):
+        src["path"] = a.path
     save(p, st)
     print(f"file {a.role} = {a.path}")
 

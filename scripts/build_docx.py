@@ -191,10 +191,26 @@ class Builder:
             for j, f in enumerate(fractions):
                 row.cells[j].width = Cm(usable * f / total)
 
+    def is_ltr(self, text):
+        """an RTL document's paragraph written wholly in a Latin-script language: left to right, digits as written"""
+        text = str(text or "")
+        return bool(self.rtl and re.search(r"[A-Za-z]", text) and not RTL_SCRIPT.search(text))
+
+    def set_ltr(self, p):
+        """explicitly left to right (the RTL document's styles carry bidi)"""
+        pPr = p._p.get_or_add_pPr()
+        for el in pPr.findall(qn("w:bidi")):
+            pPr.remove(el)
+        off = OxmlElement("w:bidi"); off.set(qn("w:val"), "0"); pPr.insert(0, off)
+
     def para(self, text="", style=None, size=None, color=None, bold=False, align=None,
-             before=None, after=None, font=None, line=None):
+             before=None, after=None, font=None, line=None, auto_dir=False):
         p = self.doc.add_paragraph(style=style)
-        self.set_bidi(p)
+        ltr = auto_dir and self.is_ltr(text)
+        if ltr:
+            self.set_ltr(p)
+        else:
+            self.set_bidi(p)
         if align == "center":
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         elif align == "justify":
@@ -203,20 +219,29 @@ class Builder:
         if before is not None: pf.space_before = Pt(before)
         if after is not None: pf.space_after = Pt(after)
         if line: pf.line_spacing = line
-        self.add_runs(p, text, size=size, color=color, bold=bold, font=font)
+        before = len(p.runs)
+        self.add_runs(p, text, size=size, color=color, bold=bold, font=font, localize=not ltr)
+        if ltr:
+            for r in p.runs[before:]:
+                self.ltr_run(r)
         return p
 
-    def add_runs(self, p, text, size=None, color=None, bold=False, font=None):
-        parts = re.split(r"(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)", self.localize(text))
+    def add_runs(self, p, text, size=None, color=None, bold=False, font=None, localize=True):
+        """**bold**, *italic* (titles in references), and superscripts: **term**^1 or x^{2}"""
+        parts = re.split(r"(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\^\{[^}]+\}|(?<=\S)\^[0-9۰-۹٠-٩]+)",
+                         self.localize(text) if localize else str(text))
         for part in parts:
             if not part:
                 continue
             b = part.startswith("**") and part.endswith("**")
             it = not b and len(part) > 2 and part.startswith("*") and part.endswith("*")   # *title* in references
-            r = p.add_run(part[2:-2] if b else (part[1:-1] if it else part))
+            sup = part.startswith("^")
+            r = p.add_run(part[2:-2] if b else (part[1:-1] if it else (part.strip("^{}") if sup else part)))
             self.run_fonts(r, font or self.font, size, color or (self.t["ink"] if b else None), bold or b)
             if it:
                 r.italic = True
+            if sup:
+                r.font.superscript = True
 
     # ---------- document setup ----------
     def setup_template(self):
@@ -438,11 +463,17 @@ class Builder:
     def bullets(self, items, numbered=False):
         for i, it in enumerate(items, 1):
             if numbered:
+                ltr = self.is_ltr(it)
                 p = self.para("", after=3)
-                self.add_runs(p, f"{self.num(i)}. ", color=self.t["ink3"])
-                self.add_runs(p, it)
+                if ltr:
+                    self.set_ltr(p)
+                self.add_runs(p, f"{i if ltr else self.num(i)}. ", color=self.t["ink3"], localize=not ltr)
+                self.add_runs(p, it, localize=not ltr)
+                if ltr:
+                    for r in p.runs:
+                        self.ltr_run(r)
             else:
-                p = self.para(it, style="List Bullet", after=3)
+                p = self.para(it, style="List Bullet", after=3, auto_dir=True)
 
     def shade(self, cell, color):
         tcPr = cell._tc.get_or_add_tcPr()
@@ -697,7 +728,7 @@ class Builder:
             if t in ("h1", "h2", "h3"):
                 self.heading(int(t[1]), b["text"])
             elif t == "p":
-                self.para(b["text"], align="justify" if b.get("justify", True) else None)
+                self.para(b["text"], align="justify" if b.get("justify", True) else None, auto_dir=True)
             elif t == "bullets":
                 self.bullets(b["items"])
             elif t == "numbers":
@@ -738,6 +769,9 @@ class Builder:
 
 
 if __name__ == "__main__":
+    if any(a in ("-h", "--help") for a in sys.argv[1:]):
+        print((__doc__ or "").strip())
+        sys.exit(0)
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
     spec_path = Path(sys.argv[1]).resolve()
