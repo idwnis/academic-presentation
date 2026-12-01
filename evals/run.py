@@ -14,7 +14,9 @@ HTML decks passing check.py, PowerPoint/Word builds (with a generated faculty te
 handouts, rehearsal pack, accessibility, citations, project state. Agent-behavior scenarios (gates,
 resume, templates) are in evals/scenarios.md and run with a sub-agent.
 """
+import fnmatch
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -962,6 +964,118 @@ def _():
     out = sh(S / "run_stage.py", "slides", "stage-bad.json", "--platform", "pptx", "--skip-source", "--no-fix",
              "--deck-dir", "stage-bad", "--out", "stage-bad", ok=(1,))
     assert "stopped at" in out and "export_slides" not in out, out
+
+
+@test("closing panel: dark transparent logo on a light style gets a plate", has_browser)
+def _():
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (240, 240), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse((20, 20, 220, 220), fill=(20, 30, 60, 255))
+    im.save(W / "logo-ink.png")
+    sh(S / "styles.py", "theme", "--style", "47", "--out-json", "theme-47.json")
+    sp = {"lang": "en", "theme": "theme-47.json", "logo": "logo-ink.png", "notes": False, "slides": [
+        {"layout": "keys", "title": "Key points", "items": ["One", "Two"], "closing": "Thanks", "thanks": "Questions?"}]}
+    (W / "keys47.json").write_text(json.dumps(sp), encoding="utf-8")
+    sh(S / "build_html.py", "keys47.json", "deck-keys47")
+    html = (W / "deck-keys47" / "index.html").read_text(encoding="utf-8")
+    thanks = html.split('class="thanks"')[1].split("</div>")[0]
+    assert 'class="logo-badge"' in thanks, thanks
+    sh(S / "build_pptx.py", "keys47.json", "keys47.pptx")
+    from pptx import Presentation
+    sl = Presentation(W / "keys47.pptx").slides[0]
+    white = [sh_ for sh_ in sl.shapes if sh_.shape_type == 1 and sh_.fill.type == 1
+             and str(sh_.fill.fore_color.rgb) == "FFFFFF"]
+    assert white, "no light plate behind the logo on the closing panel"
+    import styles as ST
+    assert not ST.logo_needs_plate(W / "logo-ink.png", {"dark": False}), "plate on light paper"
+
+
+@test("check.py source: inline page citations are not facts; out of range still caught")
+def _():
+    d = W / "inline-cite"; d.mkdir(exist_ok=True)
+    pages = "".join(f"=== page {i} ===\nPage {i} (2023) text about marketing and data use in firms.\n" for i in range(1, 14))
+    (d / "extract.txt").write_text(pages, encoding="utf-8")
+    sp = {"lang": "fa", "blocks": [
+        {"type": "p", "text": "Firms use data well (Smith, 2023, pp. 11–12)."},
+        {"type": "p", "text": "شرکت‌ها از داده استفاده می‌کنند (اسمیت، ۲۰۲۳، صص ۱۱–۱۲)."},
+        {"type": "p", "text": "Lists too (pp. 5, 12 and 13)."}]}
+    (d / "doc.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "source", d / "doc.json", "--source", d / "extract.txt", ok=(0, 1))
+    assert "number" not in out.split("checked")[0] or "is not in the source" not in out, out
+    sp["blocks"].append({"type": "p", "text": "Far away (pp. 99–100)."})
+    (d / "doc2.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    out = sh(S / "check.py", "source", d / "doc2.json", "--source", d / "extract.txt", ok=(1,))
+    assert "block 4: cites page" in out and "outside the extracted pages" in out, out
+
+
+@test("bilingual doc: English paragraph is LTR, ^N is a superscript (HTML + Word)")
+def _():
+    sp = {"lang": "fa", "title": "آزمون", "blocks": [
+        {"type": "p", "text": "Marketing is the **confluence**^1 of data and design (p. 12)."},
+        {"type": "p", "text": "بازاریابی **هم‌گرایی**^۱ داده و طراحی است."},
+        {"type": "bullets", "items": ["An English item^2", "یک مورد فارسی"]}]}
+    (W / "bi.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_doc_html.py", "bi.json", "bi-html")
+    h = (W / "bi-html" / "index.html").read_text(encoding="utf-8")
+    assert '<p dir="ltr"' in h and "<b>confluence</b><sup>1</sup>" in h and "^1" not in h, h[-1500:]
+    assert "<li dir=ltr>" in h and "(p. 12)" in h, "English digits or list direction changed"
+    sh(S / "build_docx.py", "bi.json", "bi.docx")
+    x = zipfile.ZipFile(W / "bi.docx").read("word/document.xml").decode("utf-8")
+    eng = x.split("confluence")[0].rsplit("<w:p>", 1)[-1] if "<w:p>" in x else x.split("confluence")[0].rsplit("<w:p ", 1)[-1]
+    assert '<w:bidi w:val="0"/>' in eng and "<w:bidi/>" not in eng, eng[:600]
+    assert 'w:vertAlign w:val="superscript"' in x and "^1" not in x and "^۱" not in x, "superscript missing in Word"
+    out = sh(S / "check.py", "spec", "bi.json", "--fix", ok=(0, 1))
+    assert "^1" in (W / "bi.json").read_text(encoding="utf-8") and "**^" not in out
+
+
+@test("check.py: \"notes\": false silences missing-notes warnings (spec + pptx)")
+def _():
+    d = W / "nonotes"; d.mkdir(exist_ok=True)
+    sp = {"lang": "en", "slides": [{"layout": "points", "title": "A", "items": ["x"], "cite": "p. 1"},
+                                   {"layout": "points", "title": "B", "items": ["y"], "cite": "p. 2"}]}
+    (d / "slides.json").write_text(json.dumps(sp), encoding="utf-8")
+    assert "no speaker notes" in sh(S / "check.py", "spec", d / "slides.json", ok=(0, 1))
+    (d / "presentation.json").write_text(json.dumps({"card": {"extras": {"speaker_notes": False}}}), encoding="utf-8")
+    assert "no speaker notes" not in sh(S / "check.py", "spec", d / "slides.json", ok=(0, 1))
+    sh(S / "build_pptx.py", d / "slides.json", d / "nn.pptx")
+    assert "no speaker notes" not in sh(S / "check.py", "pptx", d / "nn.pptx", ok=(0, 1))
+    (d / "presentation.json").unlink()
+    sp["notes"] = False
+    (d / "slides.json").write_text(json.dumps(sp), encoding="utf-8")
+    assert "no speaker notes" not in sh(S / "check.py", "spec", d / "slides.json", ok=(0, 1))
+
+
+@test("every script answers --help with exit 0")
+def _():
+    bad = []
+    for f in sorted(S.glob("*.py")):
+        r = subprocess.run([sys.executable, str(f), "--help"], capture_output=True, text=True, cwd=W, timeout=60)
+        if r.returncode != 0:
+            bad.append(f"{f.name}={r.returncode}")
+    assert not bad, ", ".join(bad)
+
+
+@test("state.py file: extract/source roles fill the source block")
+def _():
+    d = W / "proj-file"; d.mkdir(exist_ok=True)
+    sh(S / "state.py", "init", "--dir", d)
+    sh(S / "state.py", "file", "extract", "source/extract.txt", "--dir", d)
+    sh(S / "state.py", "file", "source", "source/book.pdf", "--dir", d)
+    st = json.loads((d / "presentation.json").read_text(encoding="utf-8"))
+    assert st["source"]["extract"] == "source/extract.txt" and st["source"]["path"] == "source/book.pdf", st["source"]
+
+
+@test("install.sh --zip ships only runtime files")
+def _():
+    line = next(l for l in (ROOT / "install.sh").read_text().splitlines() if '-x "' in l)
+    names = []
+    for f in ROOT.rglob("*"):
+        rel = "academic-presentation/" + f.relative_to(ROOT).as_posix()
+        if f.is_file() and not any(fnmatch.fnmatch(rel, pat) for pat in re.findall(r'"([^"]+)"', line)):
+            names.append(rel)
+    assert any(n.endswith("/SKILL.md") for n in names) and any("/scripts/" in n for n in names), names[:5]
+    bad = [n for n in names if "/.git/" in n or "/evals/" in n or n.endswith("/README.md") or "/brand/" in n]
+    assert not bad, bad[:5]
 
 
 # ---------------------------------------------------------------- report

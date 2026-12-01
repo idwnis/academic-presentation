@@ -118,6 +118,30 @@ def words(obj):
 
 
 # ---------- spec ----------
+def notes_declined(path, spec=None):
+    """the user opted out of speaker notes: slides.json "notes": false, or presentation.json
+    card.extras.speaker_notes false in the same folder or one above (a .pptx sits beside or under the specs)"""
+    if isinstance(spec, dict) and spec.get("notes") is False:
+        return True
+    here = Path(path).resolve().parent
+    for d in (here, here.parent):
+        sj = d / "slides.json"
+        if spec is None and sj.exists():
+            try:
+                if json.loads(sj.read_text(encoding="utf-8")).get("notes") is False:
+                    return True
+            except Exception:
+                pass
+        pj = d / "presentation.json"
+        if pj.exists():
+            try:
+                card = json.loads(pj.read_text(encoding="utf-8")).get("card") or {}
+                return (card.get("extras") or {}).get("speaker_notes") is False
+            except Exception:
+                return False
+    return False
+
+
 def check_spec(path, fix):
     rep = Report()
     spec = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -138,6 +162,7 @@ def check_spec(path, fix):
     if "slides" in spec:
         spec["slides"] = walk_strings(spec["slides"], "slides", fn)
         layouts = []
+        no_notes = notes_declined(path, spec)
         for i, s in enumerate(spec["slides"], 1):
             lay = s.get("layout")
             layouts.append(lay)
@@ -147,7 +172,7 @@ def check_spec(path, fix):
                 rep.add("warn", f"slide {i}", f"{n} words on the slide (aim ≤ {MAX_WORDS}); move detail to notes")
             if lay in CONTENT_LAYOUTS and not s.get("cite"):
                 rep.add("warn", f"slide {i}", f"{lay} slide without a source line (\"cite\")")
-            if lay not in ("cover", "divider") and not s.get("notes"):
+            if lay not in ("cover", "divider") and not s.get("notes") and not no_notes:
                 rep.add("warn", f"slide {i}", "no speaker notes (the presenter view, notes handout and rehearsal script use them)")
             if lay == "points" and len(s.get("items", [])) > 5:
                 rep.add("warn", f"slide {i}", f"{len(s['items'])} bullet points (aim ≤ 5)")
@@ -448,6 +473,10 @@ def check_pdf(path):
 QUOTE_RE = re.compile(r"«([^»]{8,})»|“([^”]{8,})”|\"([^\"]{8,})\"")
 PAGE_RE = re.compile(r"(?<![\w؀-ۿ])(?:صفحات|صفحه|صص|ص|pp?\.|pages?)\.?\s*([0-9۰-۹٠-٩]+)"
                      r"(?:\s*[-–—]\s*([0-9۰-۹٠-٩]+))?", re.I)
+_PG_N = r"[0-9۰-۹٠-٩]+(?:\s*[-–—]\s*[0-9۰-۹٠-٩]+)?"
+# a whole page citation, lists included: "pp. 5, 7", "صص ۳، ۵ و ۷", "pp. 11–12 and 14"
+PAGE_LIST_RE = re.compile(r"(?<![\w؀-ۿ])(?:صفحات|صفحه|صص|ص|pp?\.|pages?)\.?\s*" + _PG_N
+                          + r"(?:\s*(?:[,،]|\band\b|&|(?<=\s)و(?=\s))\s*" + _PG_N + r")*", re.I)
 NUM_RE = re.compile(r"[0-9۰-۹٠-٩]+(?:[.,٫/][0-9۰-۹٠-٩]+)*\s*[%٪]?")
 SKIP_KEYS = {"cite", "number", "min", "nav", "layout", "path", "alt", "kind", "highlight", "key", "theme",
              "logo", "template", "lang", "font_pair", "duration_min", "presenter", "reveal", "tex", "code", "where",
@@ -599,25 +628,6 @@ def check_source(spec_path, given=None):
         where = f"{'slide' if 'slides' in spec else 'block'} {i}"
         if lay in SKIP_LAYOUTS or lay in ("toc", "pagebreak", "references", "glossary", "cover"):
             continue
-        cite = " ".join(str(u.get(k, "")) for k in ("cite", "source", "caption"))
-        cited = set()
-        for m in PAGE_RE.finditer(cite):
-            a = int(ascii_digits(m.group(1)))
-            b = int(ascii_digits(m.group(2))) if m.group(2) else a
-            cited |= set(range(a, b + 1))
-        named = cite_sources(cite, src)            # with several sources: the one(s) this source line names
-        known = set().union(*(pages_of[f] for f in named)) - {0}
-        src_label = f" of {', '.join(f.name for f in named)}" if len(src) > 1 else ""
-        if cited and known and not cited & known:
-            rep.add("error", where, f"cites page {', '.join(map(str, sorted(cited)))}, which is outside the extracted "
-                                    f"pages{src_label} {min(known)}–{max(known)}")
-        elif cited and not known and not noted_pageless:
-            noted_pageless = True
-            rep.add("info", "source", "the source text has no page numbers (a Word, text or web source), so page "
-                                      "citations can't be checked against it")
-        elif cited and known and cited - known:
-            rep.add("warn", where, f"cites pages {min(cited)}–{max(cited)}, partly outside the extracted pages{src_label} "
-                                   f"{min(known)}–{max(known)}")
         quotes, texts = [], []
 
         def collect(obj, key=None):
@@ -634,6 +644,30 @@ def check_source(spec_path, given=None):
             elif isinstance(obj, (int, float)) and not isinstance(obj, bool) and key in ("value", "values", "x", "y"):
                 texts.append(str(obj))           # chart data: every value should come from the source
         collect(u)
+        # page citations: the cite/source/caption fields, and citations written inline in the text
+        # ("… (Smith, 2023, pp. 11–12)" in a document paragraph)
+        cite = " ".join(str(u.get(k, "")) for k in ("cite", "source", "caption"))
+        if not cite.strip():
+            cite = " ".join(texts)
+        cited = set()
+        for m in PAGE_LIST_RE.finditer(cite + " " + " ".join(texts)):
+            for r in re.finditer(_PG_N, m.group(0)):
+                ns = [int(ascii_digits(x)) for x in re.findall(r"[0-9۰-۹٠-٩]+", r.group(0))]
+                if ns and len(ns) <= 2 and ns[-1] >= ns[0] and ns[-1] - ns[0] < 1000:
+                    cited |= set(range(ns[0], ns[-1] + 1))
+        named = cite_sources(cite, src)            # with several sources: the one(s) this source line names
+        known = set().union(*(pages_of[f] for f in named)) - {0}
+        src_label = f" of {', '.join(f.name for f in named)}" if len(src) > 1 else ""
+        if cited and known and not cited & known:
+            rep.add("error", where, f"cites page {', '.join(map(str, sorted(cited)))}, which is outside the extracted "
+                                    f"pages{src_label} {min(known)}–{max(known)}")
+        elif cited and not known and not noted_pageless:
+            noted_pageless = True
+            rep.add("info", "source", "the source text has no page numbers (a Word, text or web source), so page "
+                                      "citations can't be checked against it")
+        elif cited and known and cited - known:
+            rep.add("warn", where, f"cites pages {min(cited)}–{max(cited)}, partly outside the extracted pages{src_label} "
+                                   f"{min(known)}–{max(known)}")
         if lay == "quote" and u.get("text"):
             quotes.append(u["text"])
         for q in quotes:
@@ -662,7 +696,7 @@ def check_source(spec_path, given=None):
                 rep.add("warn", where, f"quotation is on {at}, but the slide cites {', '.join(map(str, sorted(cited)))}")
 
         for t in texts:
-            for n in NUM_RE.findall(t):
+            for n in NUM_RE.findall(PAGE_LIST_RE.sub(" ", t)):      # page numbers in citations are not facts
                 v = ascii_digits(n).rstrip("%٪").strip().rstrip(".")
                 digits = re.sub(r"\D", "", v)
                 if len(digits) < 2 and "." not in v and "%" not in n and "٪" not in n:
@@ -685,6 +719,7 @@ def check_pptx(path):
     from textfit import Fit
     rep = Report()
     prs = Presentation(path)
+    no_notes = notes_declined(path)
     SW, SH = prs.slide_width / 12700, prs.slide_height / 12700          # points
     fits = {}
 
@@ -779,7 +814,7 @@ def check_pptx(path):
                                         + (" (size inherited from the layout: estimated at 18pt)" if estimated else ""))
             elif need > h * 1.1 and not estimated:
                 rep.add("info", where, f"text spills below its box (nothing underneath): «{label}»")
-        if not (slide.has_notes_slide and slide.notes_slide.notes_text_frame.text.strip()) and n > 1:
+        if not (slide.has_notes_slide and slide.notes_slide.notes_text_frame.text.strip()) and n > 1 and not no_notes:
             rep.add("warn", where, "no speaker notes")
     rep.add("info", "slides", str(len(prs.slides)))
     return rep.show()

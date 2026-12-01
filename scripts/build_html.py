@@ -89,9 +89,10 @@ class HtmlDeck:
         s = re.sub(r"\*\*(.+?)\*\*", bold, s)
         return re.sub(r"(?<![*\w])\*([^*\s][^*]*?)\*(?![*\w])", r"<i>\1</i>", s)       # *title* in references
 
-    def logo_img(self, attrs=""):
-        """the institute logo; on a dark style a logo with a white background sits on a light plate"""
-        if self.logo_plate:
+    def logo_img(self, attrs="", on_panel=False):
+        """the institute logo; on a dark surface a logo with a white background, or a transparent logo with dark
+        artwork, sits on a light plate (on_panel: the logo sits on the dark closing panel)"""
+        if self.logo_plate_panel if on_panel else self.logo_plate:
             return f'<span class="logo-badge" {attrs}><img src="{self.logo}" alt=""></span>'
         return f'<img src="{self.logo}" alt="" {attrs}>'.replace(' >', '>')
 
@@ -136,9 +137,11 @@ class HtmlDeck:
                                      mono=F.spec_has_code(self.spec)))
         self.logo = self.asset(self.spec.get("logo"))
         self.logo_plate = bool(self.logo) and S.logo_needs_plate(self.base / self.spec["logo"], self.theme)
+        self.logo_plate_panel = bool(self.logo) and S.logo_needs_plate(self.base / self.spec["logo"], self.theme,
+                                                                       on_dark=S.panel_is_dark(self.theme))
         if self.logo_plate:
-            print("· the logo has an opaque light background and the style is dark: set on a light plate "
-                  "(a transparent PNG or SVG logo avoids the plate)")
+            print("· the logo would not read on this dark style (white box or dark artwork): set on a light plate "
+                  "(a transparent PNG or SVG logo with light artwork avoids the plate)")
 
     # ---------- pieces ----------
     def head(self, s, i0=0):
@@ -340,7 +343,7 @@ class HtmlDeck:
 
     def keys(self, s):
         lis = "".join(f'<li class="a" style="--i:{min(i + 2, 6)}"><span>{self.t(x)}</span></li>' for i, x in enumerate(s["items"]))
-        logo = self.logo_img() if self.logo else ""
+        logo = self.logo_img(on_panel=True) if self.logo else ""
         panel = (f'<div class="panel a" style="--i:2"><h2>{self.t(s.get("closing", ""))}</h2>'
                  f'<div class="thanks">{logo}<span>{self.t(s.get("thanks", ""))}</span></div></div>')
         body = f'<div class="closing"><div>{self.head(s)}<ol class="keys">{lis}</ol></div>{panel}</div>'

@@ -329,12 +329,12 @@ class Deck:
                       size=size, color="#FFFFFF", line=1.15, fit=False)
         return True
 
-    def logo_pic(self, slide, x, y, height, center_w=None):
+    def logo_pic(self, slide, x, y, height, center_w=None, on_dark=None):
         """the institute logo at design (x, y), `height` tall (centred in center_w when given). On a dark style a
         logo with an opaque light background gets a light plate behind it (styles.logo_needs_plate)"""
         import styles as S
         path = self.base / self.spec["logo"]
-        plate = S.logo_needs_plate(path, self.t)
+        plate = S.logo_needs_plate(path, self.t, on_dark=on_dark)
         pad = max(6, round(height * 0.12)) if plate else 0
         if plate:
             box = self.box(slide, 0, 0, 10, 10, "#FFFFFF", radius=max(4, self.t.get("radius", 20) // 2))
@@ -883,7 +883,8 @@ class Deck:
             self.text(sl, 990, top + 56, 488, 400, s["closing"], size=28, color=self.t["onPanel"], font=self.hfont, line=1.25)
         logo = self.spec.get("logo")
         if logo and (self.base / logo).exists():
-            self.logo_pic(sl, 990, self.B - 64 - 48 - 40, 48)
+            import styles as S
+            self.logo_pic(sl, 990, self.B - 64 - 48 - 40, 48, on_dark=S.panel_is_dark(self.t))
 
         self.pageno(sl)
 
@@ -1031,6 +1032,9 @@ class Deck:
 
 
 if __name__ == "__main__":
+    if any(a in ("-h", "--help") for a in sys.argv[1:]):
+        print((__doc__ or "").strip())
+        sys.exit(0)
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
     sp = Path(sys.argv[1]).resolve()
