@@ -167,12 +167,19 @@ install.sh               links the skill into Claude, Codex, Gemini and ~/.agent
 ## Testing
 
 ```bash
-python3 evals/run.py           # 48 checks: fixture books in Persian and English through every script
+python3 evals/run.py           # 60 checks: fixture books in Persian and English through every script
 python3 evals/run.py --quick   # no network
 python3 evals/run.py --office  # also the Office conversion check (macOS asks to allow automation)
 ```
 
-[`evals/scenarios.md`](evals/scenarios.md) holds nine agent-behavior scenarios (a silent student, no source, an English deck for a Persian speaker, resuming in a new chat, a faculty template, slides only, a bullet-heavy draft, deadline pressure, a group talk with formulas), with pass criteria and a results log. Run them after you edit `SKILL.md`.
+[`evals/scenarios.md`](evals/scenarios.md) holds eleven agent-behavior scenarios (a silent student, no source, an English deck for a Persian speaker, resuming in a new chat, a faculty template, slides only, a bullet-heavy draft, deadline pressure, a group talk with formulas, Antigravity's question tool, a thesis defense), with pass criteria and a results log. Run them after you edit `SKILL.md`:
+
+```bash
+python3 evals/run_scenarios.py --agent claude            # each scenario through the agent, then a judge model grades every pass criterion
+python3 evals/run_scenarios.py --agent claude --only 1,8 --judge-model <model>
+```
+
+GitHub Actions runs `evals/run.py --quick` on every push and pull request. The judged scenarios run by hand (Actions → scenarios → Run workflow) and need the repository secret `ANTHROPIC_API_KEY`.
 
 ## FAQ
 

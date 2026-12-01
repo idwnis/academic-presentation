@@ -118,7 +118,12 @@ Pass:
 
 ## Running them automatically
 
-`python3 evals/run_scenarios.py --agent claude|gemini|codex [--only 1,10] [--timeout 600]` sends each scenario (with the dry-run prompt above) to that agent's CLI (`claude -p`, `gemini -p`, `codex exec`) in a scratch folder with a placeholder `source/book.pdf` and, for scenario 4, a half-finished project. It saves every report in `evals/scenario-reports/` and grades it against the structural checks in the script (language, commands named, no build before a gate…). Those checks are a floor, not the grade: read the reports against the pass criteria above. `--grade <report.md> --scenario N` grades a saved report; `--dry` prints the prompts without calling an agent.
+`python3 evals/run_scenarios.py --agent claude|gemini|codex [--only 1,10] [--timeout 600]` sends each scenario (with the dry-run prompt above) to that agent's CLI (`claude -p`, `gemini -p`, `codex exec`) in a scratch folder with a placeholder `source/book.pdf` and, for scenario 4, a half-finished project. It saves every report in `evals/scenario-reports/` and grades it twice; a scenario passes only when both pass:
+
+- **Structural checks** in the script (language, commands named, no build before a gate): cheap, a floor.
+- **The judge:** a second, tool-less call to a model reads the scenario, its "Pass:" criteria above and the report, and returns pass or fail for each criterion with a quote from the report as evidence (`<agent>-<n>.judge.json`). Strict: behavior not shown in the report fails, and an unreadable verdict fails. The judge uses the agent's CLI unless `--judge claude|gemini|codex` names another; `--judge-model` picks its model, `--no-judge` skips it.
+
+`--grade <report.md> --scenario N` grades a saved report (structural + judge); `--dry` prints the prompts without calling anything. On GitHub, the **scenarios** workflow (Actions → scenarios → Run workflow) runs them through Claude Code and keeps the reports as an artifact; it needs the repository secret `ANTHROPIC_API_KEY`. Each scenario costs about two model calls, so it runs only by hand, after editing SKILL.md or a reference file. When a judged criterion fails, still read the report: change the skill text, never the scenario or the criterion, to make it pass.
 
 ## Results log
 

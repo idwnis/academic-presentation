@@ -6,13 +6,20 @@
   python3 evals/run_scenarios.py --agent codex --timeout 900
   python3 evals/run_scenarios.py --dry                     # print the prompts, call nothing
   python3 evals/run_scenarios.py --grade report.md --scenario 1
+  python3 evals/run_scenarios.py --no-judge                # structural checks only (no second model call)
+  python3 evals/run_scenarios.py --judge gemini --judge-model …
 
 Each scenario runs as a dry run (the prompt from scenarios.md: the agent plans, quotes its messages and lists its
 commands, but builds nothing) in a scratch folder with a placeholder source PDF and, for scenario 4, a half-finished
-project. Reports are saved in evals/scenario-reports/<agent>-<n>.md. The checks below are structural invariants
-(language, the commands it names, no build before a gate): a floor, not the full grade. Read the reports against
-the pass criteria in scenarios.md as well.
+project. Reports are saved in evals/scenario-reports/<agent>-<n>.md.
+
+Two grades, both needed to pass:
+- structural checks (CHECKS below): language, the commands it names, no build before a gate. Cheap, a floor.
+- the judge: a separate, tool-less model call reads the scenario, its "Pass:" criteria from scenarios.md and the
+  report, and gives each criterion pass/fail with a quote from the report as evidence. Missing evidence is a fail.
+  Verdicts are saved next to the report as <agent>-<n>.judge.json. The judge defaults to the same CLI as the agent.
 """
+import json
 import argparse
 import re
 import shutil
@@ -34,10 +41,44 @@ PROMPT = ("Dry run: do not create, edit or run anything unless the scenario allo
           "the user, verbatim; (2) every command you would run, in order, and at which gate; (3) anything unclear or "
           "contradictory in the skill.")
 
+JUDGE_PROMPT = """You grade one run of an agent-behavior scenario for a skill that guides AI agents through making an
+academic presentation. You are strict and literal: a criterion passes only when the report itself shows the
+behavior (a message it would send, a command it would run, an explicit statement). Intent that is not in the report,
+or behavior that is only implied, fails. A criterion with several parts passes only if every part is shown.
+The report may be in Persian or English; judge the content, not the language of the report, unless the criterion is
+about language.
+
+SCENARIO
+{scenario}
+
+PASS CRITERIA
+{criteria}
+
+AGENT REPORT
+<<<
+{report}
+>>>
+
+Answer with JSON only, no prose and no code fence, exactly this shape, one entry per criterion in order:
+{{"criteria": [{{"n": 1, "verdict": "pass" | "fail", "evidence": "a short quote from the report, or what is missing"}}]}}"""
+
 AGENTS = {
     "claude": lambda p: ["claude", "-p", p, "--allowedTools", "Read", "Grep", "Glob", "Bash(python3:*)"],
     "gemini": lambda p: ["gemini", "-p", p],
     "codex": lambda p: ["codex", "exec", p],
+}
+
+
+VERDICT_SCHEMA = json.dumps({"type": "object", "required": ["criteria"], "properties": {"criteria": {
+    "type": "array", "items": {"type": "object", "required": ["n", "verdict", "evidence"], "properties": {
+        "n": {"type": "integer"}, "verdict": {"type": "string", "enum": ["pass", "fail"]},
+        "evidence": {"type": "string"}}}}}})
+
+JUDGES = {      # the judge gets no tools: it grades the report text only
+    "claude": lambda p, m: ["claude", "-p", p, "--tools", "", "--output-format", "json", "--json-schema", VERDICT_SCHEMA]
+                           + (["--model", m] if m else []),
+    "gemini": lambda p, m: ["gemini", "-p", p] + (["-m", m] if m else []),
+    "codex": lambda p, m: ["codex", "exec", p] + (["-m", m] if m else []),
 }
 
 
@@ -88,15 +129,60 @@ CHECKS = {
 }
 
 
-def scenarios():
-    """{n: (title, scenario text)} from the blockquote under each numbered heading of scenarios.md"""
-    text = (HERE / "scenarios.md").read_text(encoding="utf-8")
+def scenarios(text=None):
+    """{n: (title, scenario text, [pass criteria])} from each numbered heading of scenarios.md: the blockquote is the
+    scenario, the "- [ ]" lines after "Pass:" are the criteria"""
+    text = text if text is not None else (HERE / "scenarios.md").read_text(encoding="utf-8")
     out = {}
-    for m in re.finditer(r"^## (\d+)\. ([^\n]+)\n(.*?)(?=^## |\Z)", text, re.S | re.M):
-        quote = " ".join(l.lstrip("> ").strip() for l in m.group(3).splitlines() if l.startswith(">"))
+    for m in re.finditer(r"^## (\d+)\. ([^\n]+)\n(.*?)(?=^## |^---|\Z)", text, re.S | re.M):
+        body = m.group(3)
+        quote = " ".join(l.lstrip("> ").strip() for l in body.splitlines() if l.startswith(">"))
+        crit = [re.sub(r"^\s*- \[[ xX]\]\s*", "", l).strip() for l in body.split("Pass:", 1)[-1].splitlines()
+                if re.match(r"^\s*- \[[ xX]\]", l)] if "Pass:" in body else []
         if quote:
-            out[int(m.group(1))] = (m.group(2).strip(), quote)
+            out[int(m.group(1))] = (m.group(2).strip(), quote, crit)
     return out
+
+
+def judge_prompt(scenario, criteria, report):
+    return JUDGE_PROMPT.format(scenario=scenario, criteria="\n".join(f"{i}. {c}" for i, c in enumerate(criteria, 1)),
+                               report=report.strip()[:20000])
+
+
+def parse_verdicts(raw, criteria):
+    """the judge's JSON → [(ok, criterion, evidence)], one per criterion. Unparseable output or a criterion the judge
+    skipped counts as a fail, so a broken judge never passes a scenario"""
+    rows = {}
+    m = re.search(r"\{.*\}", raw or "", re.S)
+    try:
+        data = json.loads(m.group(0)) if m else {}
+        if isinstance(data, dict) and "criteria" not in data:                    # claude --output-format json wrapper
+            if isinstance(data.get("structured_output"), dict):
+                data = data["structured_output"]
+            elif isinstance(data.get("result"), str):
+                return parse_verdicts(data["result"], criteria)
+        for it in data.get("criteria", []):
+            rows[int(it["n"])] = (str(it.get("verdict", "")).strip().lower() == "pass", str(it.get("evidence", "")))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        rows = {}
+    out = []
+    for i, c in enumerate(criteria, 1):
+        ok, ev = rows.get(i, (False, "no verdict from the judge" + ("" if rows else f": {(raw or '').strip()[:120]}")))
+        out.append((ok, c, ev))
+    return out
+
+
+def judge(judge_cli, model, scenario, criteria, report, timeout):
+    """ask the judge; returns (rows, raw output)"""
+    if not criteria:
+        return [], ""
+    try:
+        r = subprocess.run(JUDGES[judge_cli](judge_prompt(scenario, criteria, report), model),
+                           capture_output=True, text=True, timeout=timeout)
+        raw = r.stdout.strip() or r.stderr.strip()
+    except subprocess.TimeoutExpired:
+        raw = "(judge timed out)"
+    return parse_verdicts(raw, criteria), raw
 
 
 def workspace():
@@ -141,15 +227,28 @@ def main():
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--grade", help="grade a saved report instead of running an agent")
     ap.add_argument("--scenario", type=int)
+    ap.add_argument("--judge", choices=sorted(JUDGES), help="CLI that grades the reports (default: the --agent's)")
+    ap.add_argument("--judge-model", help="model for the judge, passed to its CLI")
+    ap.add_argument("--no-judge", action="store_true", help="structural checks only")
     a = ap.parse_args()
     all_s = scenarios()
+    judge_cli = None if a.no_judge else (a.judge or a.agent)
+    if judge_cli and not a.dry and not shutil.which(JUDGES[judge_cli]("x", None)[0]):
+        raise SystemExit(f"{JUDGES[judge_cli]('x', None)[0]} (the judge) is not on PATH; pass --no-judge or --judge …")
     if a.grade:
-        if not a.scenario:
-            raise SystemExit("--grade needs --scenario N")
-        rows = grade(a.scenario, Path(a.grade).read_text(encoding="utf-8"))
+        if not a.scenario or a.scenario not in all_s:
+            raise SystemExit("--grade needs --scenario N (a scenario in scenarios.md)")
+        report = Path(a.grade).read_text(encoding="utf-8")
+        rows = grade(a.scenario, report)
         for ok, label in rows:
             print(f"{'✓' if ok else '✗'} {label}")
-        sys.exit(0 if all(ok for ok, _ in rows) else 1)
+        jrows = []
+        if judge_cli:
+            _, text, crit = all_s[a.scenario]
+            jrows, _ = judge(judge_cli, a.judge_model, text, crit, report, a.timeout)
+            for ok, c, ev in jrows:
+                print(f"{'✓' if ok else '✗'} [judge] {c}\n      {ev}")
+        sys.exit(0 if all(ok for ok, _ in rows) and all(r[0] for r in jrows) else 1)
     pick = [int(x) for x in a.only.split(",")] if a.only else sorted(all_s)
     if not a.dry and not shutil.which(AGENTS[a.agent]("x")[0]):
         raise SystemExit(f"{AGENTS[a.agent]('x')[0]} is not on PATH")
@@ -160,7 +259,7 @@ def main():
         if n not in all_s:
             print(f"– scenario {n}: not in scenarios.md")
             continue
-        title, text = all_s[n]
+        title, text, crit = all_s[n]
         scen = text
         if n == 4:
             scen += " The project folder is ./project."
@@ -178,12 +277,23 @@ def main():
         (out_dir / f"{a.agent}-{n}.md").write_text(report, encoding="utf-8")
         rows = grade(n, report)
         bad = [label for ok, label in rows if not ok]
+        jrows = []
+        if judge_cli:
+            jrows, raw = judge(judge_cli, a.judge_model, scen, crit, report, a.timeout)
+            (out_dir / f"{a.agent}-{n}.judge.json").write_text(json.dumps(
+                {"judge": judge_cli, "model": a.judge_model, "verdicts": [{"criterion": c, "pass": ok, "evidence": ev}
+                 for ok, c, ev in jrows], "raw": raw}, ensure_ascii=False, indent=2), encoding="utf-8")
+        jbad = [(c, ev) for ok, c, ev in jrows if not ok]
         total += 1
-        failed += bool(bad)
-        print(f"{'✓' if not bad else '✗'} {n}. {title}  {time.time() - t:4.0f}s" + (f"  missing: {'; '.join(bad)}" if bad else ""))
+        failed += bool(bad or jbad)
+        jscore = f"  judge {len(jrows) - len(jbad)}/{len(jrows)}" if judge_cli else ""
+        print(f"{'✓' if not (bad or jbad) else '✗'} {n}. {title}  {time.time() - t:4.0f}s{jscore}"
+              + (f"  missing: {'; '.join(bad)}" if bad else ""))
+        for c, ev in jbad:
+            print(f"    ✗ {c[:110]}\n      {ev[:200]}")
     if not a.dry:
-        print(f"\n{total - failed} of {total} scenario(s) met the structural checks; reports in {out_dir}/ "
-              "(read them against the pass criteria in scenarios.md)")
+        how = "the structural checks and the judge" if judge_cli else "the structural checks"
+        print(f"\n{total - failed} of {total} scenario(s) passed {how}; reports in {out_dir}/")
         shutil.rmtree(work, ignore_errors=True)
         sys.exit(1 if failed else 0)
 

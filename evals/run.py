@@ -1085,6 +1085,39 @@ def _():
     assert not bad, bad[:5]
 
 
+@test("run_scenarios: judged grade (stub judge CLI, criteria from scenarios.md)")
+def _():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("run_scenarios", ROOT / "evals" / "run_scenarios.py")
+    R = importlib.util.module_from_spec(spec); spec.loader.exec_module(R)
+    sc = R.scenarios()
+    assert sorted(sc) == list(range(1, 12)) and all(c for _, _, c in sc.values()), {n: len(c) for n, (_, _, c) in sc.items()}
+    crit = sc[11][2]
+    p = R.judge_prompt(sc[11][1], crit, "REPORT")
+    assert all(c in p for c in crit) and "REPORT" in p and "{" in p
+    # a stub `claude` that answers in the CLI's --output-format json wrapper: first criterion fails
+    stub = W / "stubbin"; stub.mkdir(exist_ok=True)
+    verdicts = {"criteria": [{"n": i, "verdict": "fail" if i == 1 else "pass", "evidence": f"e{i}"}
+                             for i in range(1, len(crit) + 1)]}
+    (stub / "claude").write_text("#!/bin/sh\ncat <<'J'\n" + json.dumps({"type": "result", "result": "",
+                                 "structured_output": verdicts}) + "\nJ\n")
+    (stub / "claude").chmod(0o755)
+    rep = W / "rep11.md"
+    rep.write_text("پیام: " + "استاد راهنما دکتر الف، داور دکتر ج، اسلایدهای backup پس از جمع‌بندی. " * 5, encoding="utf-8")
+    env = dict(os.environ, PATH=f"{stub}{os.pathsep}{os.environ['PATH']}")
+    r = subprocess.run([sys.executable, str(ROOT / "evals" / "run_scenarios.py"), "--grade", str(rep), "--scenario", "11"],
+                       capture_output=True, text=True, env=env, cwd=W)
+    assert r.returncode == 1 and "✗ [judge]" in r.stdout and r.stdout.count("✓ [judge]") == len(crit) - 1, r.stdout + r.stderr
+    verdicts["criteria"][0]["verdict"] = "pass"
+    (stub / "claude").write_text("#!/bin/sh\ncat <<'J'\n" + json.dumps(verdicts) + "\nJ\n")
+    r = subprocess.run([sys.executable, str(ROOT / "evals" / "run_scenarios.py"), "--grade", str(rep), "--scenario", "11"],
+                       capture_output=True, text=True, env=env, cwd=W)
+    assert r.returncode == 0, r.stdout + r.stderr
+    r = subprocess.run([sys.executable, str(ROOT / "evals" / "run_scenarios.py"), "--grade", str(rep), "--scenario", "11",
+                        "--no-judge"], capture_output=True, text=True, env=env, cwd=W)
+    assert r.returncode == 0 and "[judge]" not in r.stdout, r.stdout
+
+
 # ---------------------------------------------------------------- report
 width = max(len(r[0]) for r in results) if results else 10
 fails = 0
