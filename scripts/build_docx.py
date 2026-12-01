@@ -45,6 +45,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fonts as F  # noqa: E402
+import markup as M  # noqa: E402
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -194,7 +195,7 @@ class Builder:
     def is_ltr(self, text):
         """an RTL document's paragraph written wholly in a Latin-script language: left to right, digits as written"""
         text = str(text or "")
-        return bool(self.rtl and re.search(r"[A-Za-z]", text) and not RTL_SCRIPT.search(text))
+        return bool(self.rtl and M.latin_only(text))
 
     def set_ltr(self, p):
         """explicitly left to right (the RTL document's styles carry bidi)"""
@@ -228,15 +229,8 @@ class Builder:
 
     def add_runs(self, p, text, size=None, color=None, bold=False, font=None, localize=True):
         """**bold**, *italic* (titles in references), and superscripts: **term**^1 or x^{2}"""
-        parts = re.split(r"(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\^\{[^}]+\}|(?<=\S)\^[0-9۰-۹٠-٩]+)",
-                         self.localize(text) if localize else str(text))
-        for part in parts:
-            if not part:
-                continue
-            b = part.startswith("**") and part.endswith("**")
-            it = not b and len(part) > 2 and part.startswith("*") and part.endswith("*")   # *title* in references
-            sup = part.startswith("^")
-            r = p.add_run(part[2:-2] if b else (part[1:-1] if it else (part.strip("^{}") if sup else part)))
+        for part, b, it, sup in M.runs(self.localize(text) if localize else str(text)):       # markup.py
+            r = p.add_run(part)
             self.run_fonts(r, font or self.font, size, color or (self.t["ink"] if b else None), bold or b)
             if it:
                 r.italic = True

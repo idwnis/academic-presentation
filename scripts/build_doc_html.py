@@ -23,21 +23,17 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import diagrams as D  # noqa: E402
+import markup as M  # noqa: E402
 import fonts as F  # noqa: E402
 import styles as S  # noqa: E402
 
 ASSETS = HERE.parent / "assets"
 ARABIC = re.compile(r"[؀-ۿ]")
 RTL_SCRIPT = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")  # Hebrew + Arabic script: direction
-LATIN = re.compile(r"[A-Za-z]")
-SUP_RE = re.compile(r"\^\{([^}]+)\}|(?<=\S)\^([0-9۰-۹٠-٩]+)")   # **term**^1, x^{2}: superscripts
-
-
 def ltr_text(rtl, s):
     """an RTL document's paragraph written wholly in a Latin-script language (an English passage with its
     translation below): set left to right, digits as written"""
-    s = str(s or "")
-    return bool(rtl and LATIN.search(s) and not RTL_SCRIPT.search(s))
+    return bool(rtl and M.latin_only(s))
 
 
 DEFAULT_THEME = {"paper": "#FFFFFF", "raised": "#F1F4F7", "ink": "#19324D", "ink2": "#3E5468", "ink3": "#5C6B79",
@@ -73,7 +69,7 @@ class Doc:
             s = html.escape(s)
         s = D.keep_ranges(s)            # «۵۵–۷۲.» never breaks at the dash or before the period
         s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
-        s = SUP_RE.sub(lambda m: f"<sup>{m.group(1) or m.group(2)}</sup>", s)
+        s = M.sup_html(s)                                       # **term**^1, x^{2} (markup.py)
         return re.sub(r"(?<![*\w])\*([^*\s][^*]*?)\*(?![*\w])", r"<i>\1</i>", s)
 
     def asset(self, rel):

@@ -471,22 +471,55 @@ def check_pdf(path):
 
 # ---------- source fidelity ----------
 QUOTE_RE = re.compile(r"«([^»]{8,})»|“([^”]{8,})”|\"([^\"]{8,})\"")
-PAGE_RE = re.compile(r"(?<![\w؀-ۿ])(?:صفحات|صفحه|صص|ص|pp?\.|pages?)\.?\s*([0-9۰-۹٠-٩]+)"
-                     r"(?:\s*[-–—]\s*([0-9۰-۹٠-٩]+))?", re.I)
-_PG_N = r"[0-9۰-۹٠-٩]+(?:\s*[-–—]\s*[0-9۰-۹٠-٩]+)?"
+_PAGE_WORD = r"(?:صفحات|صفحه(?:ٔ|‌ی|ی)?|صص|ص|pp?\.|pages?)"       # صفحهٔ / صفحه‌ی: the normalizer's own spelling
+_D = r"[0-9۰-۹٠-٩]+"
+_PG_N = _D + r"(?:\s*(?:[-–—]|\bto\b|تا)\s*" + _D + r")?"                           # 11–12, 11 to 12, ۱۱ تا ۱۲
+PAGE_RE = re.compile(r"(?<![\w؀-ۿ])" + _PAGE_WORD + r"\.?\s*(" + _D + r")(?:\s*(?:[-–—]|\bto\b|تا)\s*(" + _D + r"))?", re.I)
 # a whole page citation, lists included: "pp. 5, 7", "صص ۳، ۵ و ۷", "pp. 11–12 and 14"
-PAGE_LIST_RE = re.compile(r"(?<![\w؀-ۿ])(?:صفحات|صفحه|صص|ص|pp?\.|pages?)\.?\s*" + _PG_N
+PAGE_LIST_RE = re.compile(r"(?<![\w؀-ۿ])" + _PAGE_WORD + r"\.?\s*" + _PG_N
                           + r"(?:\s*(?:[,،]|\band\b|&|(?<=\s)و(?=\s))\s*" + _PG_N + r")*", re.I)
 _YEAR = r"(?:1[89][0-9]{2}|20[0-9]{2}|1[34][0-9]{2}|[۱١][۸۹٨٩][۰-۹٠-٩]{2}|[۲٢][۰٠][۰-۹٠-٩]{2}|[۱١][۳۴٣٤][۰-۹٠-٩]{2})[a-z]?"
-# the year of an author-year citation is not a fact from the source: "(Smith, 2023, pp. 11–12)", "(Lee et al., 2021)",
-# "(اسمیت، ۲۰۲۳)", "Smith (2023)". A year after a word and a comma inside parentheses, or a year alone in parentheses
-# after a word; "in 2019, 2020 and 2021" stays checked (the comma follows a number, not a name)
-CITE_YEAR_RE = re.compile(r"([^\W\d_]\.?[,،]\s*)" + _YEAR + r"(?=[^()]*\))|([^\W\d_]\.?\s\()" + _YEAR + r"(?=\))")
+# the year of an author-year citation is not a fact from the source, inside parentheses:
+#   "(Smith, 2023, pp. 11–12)", "(Lee et al., 2021)", "(اسمیت، ۲۰۲۳)" — a year after a word and a comma
+#   "(Smith 2023)", "(Smith & Lee 2020a)"                     — Harvard: a year after a capitalized name
+#   "Smith (2023)", "Lee et al. (2021)"                        — a year alone in parentheses after a word
+# "in 2019, 2020 and 2021" and "(sales in 2023)" stay checked (a number or a lower-case word before the year)
+CITE_YEAR_RE = re.compile(r"([^\W\d_]\.?[,،]\s*)" + _YEAR + r"(?=[^()]*\))"
+                          r"|(\([^()]*?(?:\b(?!(?:In|On|By|Since|From|Until|Before|After|During|Of|At|To|For|And|The|Year|Years)\b)"
+                          r"[A-Z][\w'’-]+|\bal)\.?\s)" + _YEAR + r"(?=[^()]*\))"
+                          r"|([^\W\d_]\.?\s\()" + _YEAR + r"(?=\))")
+# the page after the year's colon: "(Smith, 2023: 45)", "(Smith 2023: 45–47)"
+COLON_PAGES_RE = re.compile(r"(?<=" + r"[0-9۰-۹٠-٩a-z]" + r")\s*:\s*(" + _PG_N + r")(?=[^()]*\))")
 
 
 def strip_cite_years(t):
-    return CITE_YEAR_RE.sub(lambda m: (m.group(1) or m.group(2)) + " ", t)
-NUM_RE = re.compile(r"[0-9۰-۹٠-٩]+(?:[.,٫/][0-9۰-۹٠-٩]+)*\s*[%٪]?")
+    def keep(m):
+        return next(g for g in m.groups() if g is not None) + " "
+    t = CITE_YEAR_RE.sub(keep, t)
+    return t
+
+
+def citation_pages(t):
+    """[(first, last)] page ranges cited in t: "pp. 11–12", lists, "صفحهٔ ۱۲", "(Smith, 2023: 45)" """
+    out = []
+    chunks = [m.group(0) for m in PAGE_LIST_RE.finditer(t)]
+    chunks += [m.group(1) for m in COLON_PAGES_RE.finditer(t) if re.search(_YEAR + r"\s*:", t[max(0, m.start() - 8):m.end()])]
+    for c in chunks:
+        for r in re.finditer(_PG_N, c):
+            ns = [int(ascii_digits(x)) for x in re.findall(_D, r.group(0))]
+            if ns and len(ns) <= 2 and ns[-1] >= ns[0] and ns[-1] - ns[0] < 1000:
+                out.append((ns[0], ns[-1]))
+    return out
+
+
+def strip_citations(t):
+    """the text without its citations' page numbers and years, so they aren't checked as facts"""
+    t = PAGE_LIST_RE.sub(" ", t)
+    t = re.sub(r"(" + _YEAR + r")\s*:\s*" + _PG_N + r"(?=[^()]*\))", r"\1 ", t)
+    return strip_cite_years(t)
+
+
+NUM_RE = re.compile(r"[0-9۰-۹٠-٩]+(?:[.,٫٬/][0-9۰-۹٠-٩]+)*\s*[%٪]?")    # ٬ = Arabic thousands separator
 SKIP_KEYS = {"cite", "number", "min", "nav", "layout", "path", "alt", "kind", "highlight", "key", "theme",
              "logo", "template", "lang", "font_pair", "duration_min", "presenter", "reveal", "tex", "code", "where",
              "visual", "image", "credit", "svg", "art", "backup"}
@@ -598,7 +631,7 @@ def check_source(spec_path, given=None):
                           if not re.fullmatch(r"\s*[0-9۰-۹٠-٩]+\s*(صفحهٔ|صفحه|page|p\.)?\s*", l, re.I)
                           and not re.fullmatch(r"\s*(صفحهٔ|صفحه|page|p\.)\s*[0-9۰-۹٠-٩]+\s*", l, re.I))
     numbers_in_source = {ascii_digits(n).rstrip("%٪").strip() for n in NUM_RE.findall(body_text)}
-    numbers_in_source |= {n.replace(",", "") for n in numbers_in_source}
+    numbers_in_source |= {re.sub("[,٬]", "", n) for n in numbers_in_source}
     src_arabic = sum(len(ARABIC_RE.findall(b)) for b in bodies) > sum(len(re.findall(r"[A-Za-z]", b)) for b in bodies)
 
     joined = {pg: "".join(toks) for pg, toks in pages.items()}
@@ -659,11 +692,8 @@ def check_source(spec_path, given=None):
         if not cite.strip():
             cite = " ".join(texts)
         cited = set()
-        for m in PAGE_LIST_RE.finditer(cite + " " + " ".join(texts)):
-            for r in re.finditer(_PG_N, m.group(0)):
-                ns = [int(ascii_digits(x)) for x in re.findall(r"[0-9۰-۹٠-٩]+", r.group(0))]
-                if ns and len(ns) <= 2 and ns[-1] >= ns[0] and ns[-1] - ns[0] < 1000:
-                    cited |= set(range(ns[0], ns[-1] + 1))
+        for a, b in citation_pages(cite + " " + " ".join(texts)):
+            cited |= set(range(a, b + 1))
         named = cite_sources(cite, src)            # with several sources: the one(s) this source line names
         known = set().union(*(pages_of[f] for f in named)) - {0}
         src_label = f" of {', '.join(f.name for f in named)}" if len(src) > 1 else ""
@@ -706,13 +736,13 @@ def check_source(spec_path, given=None):
 
         for t in texts:
             # page numbers and author-year years in citations are not facts
-            for n in NUM_RE.findall(strip_cite_years(PAGE_LIST_RE.sub(" ", t))):
+            for n in NUM_RE.findall(strip_citations(t)):
                 v = ascii_digits(n).rstrip("%٪").strip().rstrip(".")
                 digits = re.sub(r"\D", "", v)
                 if len(digits) < 2 and "." not in v and "%" not in n and "٪" not in n:
                     continue          # 1–9 are counts and step numbers
                 checked_n += 1
-                if v not in numbers_in_source and v.replace(",", "") not in numbers_in_source:
+                if v not in numbers_in_source and re.sub("[,٬]", "", v) not in numbers_in_source:
                     rep.add("warn", where, f"number {n.strip()} is not in the source text: check it, or say where it "
                                            f"comes from (a calculation, another cited source)")
     rep.add("info", "source", f"{', '.join(f.name for f in src)}: {len(pages)} page(s); checked {checked_q} quotation(s) "

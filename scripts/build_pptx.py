@@ -43,6 +43,7 @@ from pptx.util import Emu, Pt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fonts as F  # noqa: E402
+import markup as M  # noqa: E402
 from textfit import Fit  # noqa: E402
 
 RTL_LANGS = {"fa", "ar", "he", "ur", "ps", "ckb", "ug", "yi", "dv", "sd"}
@@ -224,13 +225,11 @@ class Deck:
             p.line_spacing = line
         if after:
             p.space_after = Pt(after)
-        for part in re.split(r"(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)", self.loc(content)):
-            if not part:
-                continue
-            b = part.startswith("**") and part.endswith("**")
-            it = not b and len(part) > 2 and part.startswith("*") and part.endswith("*")
+        for text, b, it, sup in M.runs(self.loc(content)):        # **bold**, *italic*, ^1 (markup.py)
             r = p.add_run()
-            r.text = part[2:-2] if b else (part[1:-1] if it else part)
+            r.text = text
+            if sup:
+                r._r.get_or_add_rPr().set("baseline", "30000")
             f = r.font
             f.size = Pt(round(size * TYPE_SCALE, 1))
             f.bold = bold or b
@@ -437,12 +436,13 @@ class Deck:
         if self.rtl:
             p._p.get_or_add_pPr().set("rtl", "1" if RTL_SCRIPT.search(str(content)) else "0")
             p.alignment = PP_ALIGN.RIGHT
-        for part in re.split(r"(\*\*[^*]+\*\*)", self.loc(content)):
-            if not part:
-                continue
-            b = part.startswith("**") and part.endswith("**")
+        for text, b, it, sup in M.runs(self.loc(content)):
             r = p.add_run()
-            r.text = part[2:-2] if b else part
+            r.text = text
+            if sup:
+                r._r.get_or_add_rPr().set("baseline", "30000")
+            if it:
+                r.font.italic = True
             if b:
                 r.font.bold = True
             rPr = r._r.get_or_add_rPr()

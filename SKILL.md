@@ -103,6 +103,10 @@ It stops at the first ✗; fix with the single scripts (a quote not word for wor
 
 Before sending: ☐ checks passed and you looked at `pages/sheet.png` · ☐ both files and the sheet reach the user as links · ☐ the slides question (stage 6) is in this message.
 
+### 6. Slides?
+
+Asked with the document. No slides → `state.py approve slides_decision --no`, then the handoff.
+
 ### 7. Style and platform ⛔
 
 Read [references/styles.md](references/styles.md). With a required template: one preview, ask only font pair and platform. Otherwise `styles.py suggest …` + `fonts.py pick`, show 3–4 options (name, why it fits, colors, font pair, rendered cover preview). In the same message: the platform (recommend the **HTML deck**; impress.js, PowerPoint, Google Slides, Keynote, PDF only; a faculty .pptx means PowerPoint), visuals (illustrations by default, photos, none: [references/illustration.md](references/illustration.md)), and whether to rebuild the document in the chosen style. One root `theme.json` serves both.

@@ -1118,6 +1118,77 @@ def _():
     assert r.returncode == 0 and "[judge]" not in r.stdout, r.stdout
 
 
+@test("skill text: every § and references/ pointer resolves; SKILL.md body under 12,000 chars")
+def _():
+    import re as _re
+    skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    body = skill.split("---", 2)[2]
+    assert len(body) < 12000, f"SKILL.md body is {len(body)} chars"
+    heads = set(_re.findall(r"^### (\d+)\.", skill, _re.M))
+    bad = []
+    for f in [ROOT / "SKILL.md", *(ROOT / "references").glob("*.md"), *(ROOT / "scripts").glob("*.py")]:
+        t = f.read_text(encoding="utf-8")
+        for n in _re.findall(r"SKILL\.md §(\d+)", t):
+            if n not in heads:
+                bad.append(f"{f.name}: SKILL.md §{n}")
+        for ref, sec in _re.findall(r"references/([a-z-]+\.(?:md|json))(?: §([A-Z][A-Za-z]+))?", t):
+            target = ROOT / "references" / ref
+            if not target.exists():
+                bad.append(f"{f.name}: references/{ref}")
+            elif sec and not _re.search(rf"^#+ {sec}\b", target.read_text(encoding="utf-8"), _re.M):
+                bad.append(f"{f.name}: references/{ref} §{sec}")
+    assert not bad, bad
+
+
+@test("slides match documents: ^N superscripts and English items in an RTL deck (HTML + PowerPoint)", has_browser)
+def _():
+    import re as _re
+    sp = {"lang": "fa", "notes": False, "slides": [
+        {"layout": "points", "title": "واژگان", "cite": "ص ۲",
+         "items": ["Marketing is the **confluence**^1 of data.", "بازاریابی **هم‌گرایی**^۱ داده است."]}]}
+    (W / "sup-slides.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_html.py", "sup-slides.json", "deck-sup")
+    h = (W / "deck-sup" / "index.html").read_text(encoding="utf-8")
+    assert not _re.search(r"\^[0-9۰-۹]", h) and h.count("<sup>") == 2, "superscripts in the HTML deck"
+    assert '<bdi dir="ltr">Marketing is the <b>confluence</b><sup>1</sup> of data.</bdi>' in h, "English item not LTR"
+    out = sh(S / "check.py", "deck", W / "deck-sup" / "index.html")
+    assert "0 error(s)" in out or "no issues" in out, out
+    sh(S / "build_pptx.py", "sup-slides.json", "sup.pptx")
+    from pptx import Presentation
+    runs = [r for sl in Presentation(W / "sup.pptx").slides for shp in sl.shapes if shp.has_text_frame
+            for p in shp.text_frame.paragraphs for r in p.runs]
+    assert not any(_re.search(r"\^[0-9۰-۹]", r.text) for r in runs), "literal ^ in PowerPoint"
+    assert sum(r._r.get_or_add_rPr().get("baseline") == "30000" for r in runs) == 2, "superscript runs in PowerPoint"
+
+
+@test("check.py: citation pages and years vs facts (table of cases)")
+def _():
+    import check as C
+    import re as _re
+    cases = [  # text → numbers still checked as facts ; cited pages
+        ("رشد ۱٬۲۰۰ واحدی", ["۱٬۲۰۰"], []), ("1,200 firms", ["1,200"], []), ("12.5%", ["12.5%"], []),
+        ("(Smith 2023)", [], []), ("(Smith, 2023: 45)", [], [(45, 45)]), ("(Smith 2023: 45–47)", [], [(45, 47)]),
+        ("(Smith & Lee 2020a)", [], []), ("Lee et al. (2021)", [], []), ("(Lee et al., 2021)", [], []),
+        ("(اسمیت، ۱۴۰۲، ص. ۴۵)", [], [(45, 45)]), ("صفحهٔ ۱۲", [], [(12, 12)]), ("صفحه‌ی ۱۲", [], [(12, 12)]),
+        ("صفحات ۱۱ تا ۱۳", [], [(11, 13)]), ("pages 11 to 12", [], [(11, 12)]), ("pp. 5, 12 and 13", [], [(5, 5), (12, 12), (13, 13)]),
+        ("grew in 2019, 2020 and 2021", ["2019", "2020", "2021"], []), ("(sales in 2023)", ["2023"], []),
+        ("(In 2023, sales rose)", ["2023"], []), ("revenue was 2023 units (Smith)", ["2023"], []), ("45 percent", ["45"], []),
+    ]
+    bad = []
+    for t, facts, pages in cases:
+        got = [n.strip() for n in C.NUM_RE.findall(C.strip_citations(t))
+               if len(_re.sub(r"\D", "", C.ascii_digits(n))) >= 2 or "%" in n]
+        if sorted(got) != sorted(facts) or C.citation_pages(t) != pages:
+            bad.append(f"{t!r}: facts {got}, pages {C.citation_pages(t)}")
+    assert not bad, bad
+    d = W / "thousands"; d.mkdir(exist_ok=True)
+    (d / "extract.txt").write_text("=== page 1 ===\nفروش به ۱٬۲۰۰ واحد رسید.\n", encoding="utf-8")
+    for txt, warn in (("فروش ۱٬۲۰۰ واحد بود (ص ۱).", False), ("فروش ۲۰۰ واحد بود (ص ۱).", True)):
+        (d / "d.json").write_text(json.dumps({"lang": "fa", "blocks": [{"type": "p", "text": txt}]}, ensure_ascii=False), encoding="utf-8")
+        out = sh(S / "check.py", "source", d / "d.json", "--source", d / "extract.txt", ok=(0, 1))
+        assert ("is not in the source" in out) == warn, f"{txt}: {out}"
+
+
 # ---------------------------------------------------------------- report
 width = max(len(r[0]) for r in results) if results else 10
 fails = 0

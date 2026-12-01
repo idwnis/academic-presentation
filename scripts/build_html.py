@@ -30,7 +30,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import diagrams as D  # noqa: E402
+import diagrams as D
+import markup as M  # noqa: E402
 import fonts as F     # noqa: E402
 import styles as S    # noqa: E402
 
@@ -72,6 +73,7 @@ class HtmlDeck:
     def t(self, s, mark=False):
         """escape + inline markup + digits + bidi isolation"""
         s = str(s or "")
+        ltr = self.rtl and M.latin_only(s)        # an English line in an RTL deck: left-to-right order, digits as written
         if ARABIC.search(s):
             s = self.ctx.n(s) if self.primary in D.NATIVE else s
         if self.rtl and RTL_SCRIPT.search(s):   # isolate Latin runs inside RTL text (before escaping, so entities stay whole)
@@ -87,7 +89,9 @@ class HtmlDeck:
                 return f'<span class="mark">{m.group(1)}</span>'
             return f"<b>{m.group(1)}</b>"
         s = re.sub(r"\*\*(.+?)\*\*", bold, s)
-        return re.sub(r"(?<![*\w])\*([^*\s][^*]*?)\*(?![*\w])", r"<i>\1</i>", s)       # *title* in references
+        s = M.sup_html(s)                                                               # **term**^1, x^{2}
+        s = re.sub(r"(?<![*\w])\*([^*\s][^*]*?)\*(?![*\w])", r"<i>\1</i>", s)       # *title* in references
+        return f'<bdi dir="ltr">{s}</bdi>' if ltr and s else s
 
     def logo_img(self, attrs="", on_panel=False):
         """the institute logo; on a dark surface a logo with a white background, or a transparent logo with dark
