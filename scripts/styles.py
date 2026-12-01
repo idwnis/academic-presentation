@@ -49,6 +49,12 @@ def contrast(a, b):
     return (la + 0.05) / (lb + 0.05)
 
 
+def pixels(im):
+    """every pixel of a Pillow image: get_flattened_data (Pillow 12.1+), getdata before (removed in Pillow 14)"""
+    f = getattr(im, "get_flattened_data", None)
+    return f() if f else im.getdata()
+
+
 def logo_needs_plate(path, theme, on_dark=None):
     """True when the logo would not read on the surface it sits on, so the builders set it on a small light plate
     (a deliberate badge) instead:
@@ -71,7 +77,7 @@ def logo_needs_plate(path, theme, on_dark=None):
             pts = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, 0), (w // 2, h - 1)]
             px = [im.getpixel(q) for q in pts]
             im.thumbnail((200, 200))
-            ink = [c for c in im.getdata() if c[3] > 128]
+            ink = [c for c in pixels(im) if c[3] > 128]
     except Exception:
         return False
     Y = lambda c: (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255
@@ -120,7 +126,7 @@ def logo_color(path):
     im = Image.open(path).convert("RGBA")
     im.thumbnail((200, 200))
     counts = {}
-    for r, g, b, a in im.getdata():
+    for r, g, b, a in pixels(im):
         if a < 128:
             continue
         h = rgb2hex((r / 255, g / 255, b / 255))

@@ -37,11 +37,11 @@ ONLY = sys.argv[sys.argv.index("-k") + 1] if "-k" in sys.argv else None
 results = []
 
 
-def sh(*args, ok=(0,)):
+def sh(*args, ok=(0,), stdout_only=False):
     r = subprocess.run([sys.executable, *map(str, args)], capture_output=True, text=True, cwd=W)
     if r.returncode not in ok:
         raise AssertionError(f"{Path(str(args[0])).name} exited {r.returncode}\n{(r.stdout + r.stderr)[-1500:]}")
-    return r.stdout + r.stderr
+    return r.stdout if stdout_only else r.stdout + r.stderr
 
 
 def test(name, needs=None):
@@ -214,7 +214,8 @@ def _():
 
 @test("styles: suggestions + previews", has_browser)
 def _():
-    out = json.loads(sh(S / "styles.py", "suggest", "--venue", "class", "--field", "management", "--logo", "logo.png"))
+    out = json.loads(sh(S / "styles.py", "suggest", "--venue", "class", "--field", "management", "--logo", "logo.png",
+                        stdout_only=True))       # JSON on stdout; a library warning on stderr must not break it
     ids = [x["id"] for x in out["suggestions"]]
     assert len(ids) == 4 and out["brand_color"], out
     (W / "card.json").write_text(json.dumps({"lang": "fa", "title": "آزمون", "facts": [["ارائه‌دهنده", "سارا"]], "logo": "logo.png"}, ensure_ascii=False))
