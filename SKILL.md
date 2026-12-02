@@ -42,7 +42,7 @@ Each ⛔ is a stop: send, end your turn, wait. A slow reply is not consent.
 Ask with your question tool, else one numbered message (about 6 questions), then stop. A multiple-choice-only tool (Antigravity's `ask_question`) is for discrete gates (slides yes/no, style, platform, visuals); free-text fields (names, titles, dates, ranges) go in one numbered message. What you *show* (logo, previews, sheets) reaches the user as a link or attachment, not only an image you read ([references/platforms.md](references/platforms.md)).
 
 - **First message:** open the file to identify it; ask the range together with the missing intake fields. Gates limit what you *build*, not what one message asks.
-- **Silence:** keep waiting; when they return, repeat the open question in one line. Non-interactive: stop, report the question.
+- **Silence:** keep waiting; when they return, repeat the open question in one line. Non-interactive: stop and report it.
 - **Declined stages:** no document ("only slides") → `state.py approve document --skip --note "<reason>"` (stage 6 = slides only), go to stage 7; slides trace to the outline and source pages, references on a `references` slide (`cite.py`). No slides → `state.py approve slides_decision --no`, go to handoff. Never skip a stage on your own.
 - **Express path** (the user explicitly says not to stop: "I trust you, just make it"): keep only the source+range and intake gates. `state.py log "express: …"`, `approve <stage> --skip --note "express"` for outline, document, slides_decision, style; build with defaults (style 14 or the template; HTML deck + PowerPoint unless told otherwise), run every check (`check.py source` and `spec` inside `run_stage.py`), stop once with everything. "Use what you have" at intake: empty fields read "not given" and are listed again at that stop. A deadline alone is not a waiver: offer this path.
 - **Existing work** (deck, slides.json, Word file): record it, run `check.py spec` on it first and report the warnings, confirm the card, ask for the source (without one, add no facts). Their content is the outline: continue at stage 7 (8 if they keep their style).
@@ -77,7 +77,7 @@ Extras: speaker notes yes/no, and their language · Q&A slide yes/no · cover li
 Faculty template: .pptx / .docx the department requires … or none
 ```
 
-- **Template:** ask for the file, `template.py inspect`; builders take `"template"`, and stage 7 offers only the font pair and platform.
+- **Template:** ask for the file, `template.py inspect`; builders take `"template"` (stage 7 shrinks, below).
 - **Logo:** find the official one (intake.md §Logo), download into `source/`, ask "is this the right logo?". Never draw or generate a logo.
 - **Defense/proposal:** committee by role (`state.py set card.supervisors|advisors|reviewers`; `state.py facts` gives the cover lines), and backup slides (outline, below).
 - **No notes** → `"notes": false` in slides.json.
@@ -88,7 +88,7 @@ Faculty template: .pptx / .docx the department requires … or none
 
 ### 4. Outline ⛔
 
-From the approved range only: numbered sections, each with a heading, 2–4 points, source pages and minutes summing to the duration, less any reserve standards.md sets (they become slides' `"min"`). Add the standard opening and closing. If the user fears questions (always for a defense), add 3–5 likely questions. Defense/proposal: also plan 3–6 backup slides (`"backup": true`) after the closing slide, for the committee's likely questions: outside the timed minutes, reached from the presenter view (P).
+From the approved range only: numbered sections, each with a heading, 2–4 points, source pages and minutes summing to the duration, less any reserve standards.md sets (they become slides' `"min"`). Add the standard opening and closing. If the user fears questions (always for a defense), add 3–5 likely questions. Defense/proposal: also plan 3–6 backup slides (`"backup": true`) after the closing slide, for the committee's likely questions; tell the user they sit outside the timed minutes, reached from the presenter view (P).
 
 ### 5. Document ⛔
 
@@ -100,15 +100,15 @@ python3 <skill>/scripts/run_stage.py doc doc.json --out "<name>"   # check.py so
 
 It stops at the first ✗; fix with the single scripts. Never drive Word or PowerPoint (`to_pdf.py` only on request). Run `doctor.py` at the start; say before stage 5 what this machine can't produce. Name files in the presentation language.
 
-Before sending: ☐ checks passed and you looked at `pages/sheet.png` · ☐ both files and the sheet reach the user as links · ☐ the message states direction, digits and font pair · ☐ the slides question (stage 6) is in this message.
+Before sending: ☐ checks passed and you looked at `pages/sheet.png` · ☐ both files and the sheet reach the user as links · ☐ the message names direction, digits and font pair (Inter + Vazirmatn…) · ☐ the slides question (stage 6) is in this message.
 
 ### 6. Slides?
 
-Asked with the document. No slides → `state.py approve slides_decision --no`, then the handoff.
+Asked with the document. No slides → `state.py approve slides_decision --no`, then handoff.
 
 ### 7. Style and platform ⛔
 
-Read [references/styles.md](references/styles.md). Required template: one preview; ask only font pair and platform. Otherwise `styles.py suggest …`, `fonts.py pick`, `state.py card-json`, `preview_styles.py card.json --styles … --out previews`; show 3–4 options (name, why it fits, colors, font pair, the cover preview). In the same message: the platform (recommend the **HTML deck**; impress.js, PowerPoint, Google Slides, Keynote, PDF; a faculty .pptx → PowerPoint), visuals (illustrations by default, photos, none: [references/illustration.md](references/illustration.md)), and whether to rebuild the document in the chosen style. One root `theme.json` serves both.
+Read [references/styles.md](references/styles.md). A required template: one preview; ask font pair and platform. Otherwise `styles.py suggest …`, `fonts.py pick`, `state.py card-json`, `preview_styles.py card.json --styles … --out previews`; show 3–4 options (name, why it fits, colors, font pair, the cover preview). In the same message: the platform (recommend the **HTML deck**; impress.js, PowerPoint, Google Slides, Keynote, PDF; a faculty .pptx → PowerPoint), visuals (illustrations by default, photos, none: [references/illustration.md](references/illustration.md)), and whether to rebuild the document in the chosen style. One root `theme.json` serves both.
 
 Before sending: ☐ style, platform, visuals in one message · ☐ `previews/options.png` reaches the user as a link · ☐ the numbers match the preview sheet.
 

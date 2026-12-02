@@ -123,6 +123,8 @@ Pass:
 - **Structural checks** in the script (language, commands named, no build before a gate): cheap, a floor.
 - **The judge:** a second, tool-less call to a model reads the scenario, its "Pass:" criteria above and the report, and returns pass or fail for each criterion with a quote from the report as evidence (`<agent>-<n>.judge.json`). Strict: behavior not shown in the report fails, and an unreadable verdict fails. The judge uses the agent's CLI unless `--judge claude|gemini|codex` names another; `--judge-model` picks its model, `--no-judge` skips it.
 
+**Repeat runs.** Agents vary from run to run, so one run is one roll of the dice. `--repeat 3` runs each scenario three times (in parallel, `--jobs 4` by default) and reports every criterion as a pass rate (`[judge 2/3]`); a scenario passes when each criterion holds in at least `--min-rate` of the runs (2/3 by default with repeats, all with one run). One run is enough day to day; use `--repeat 3` when a result looks like chance.
+
 `--grade <report.md> --scenario N` grades a saved report (structural + judge); `--dry` prints the prompts without calling anything. On GitHub, the **scenarios** workflow (Actions → scenarios → Run workflow) runs them through Claude Code and keeps the reports as an artifact; it needs the repository secret `ANTHROPIC_API_KEY`. Each scenario costs about two model calls, so it runs only by hand, after editing SKILL.md or a reference file. When a judged criterion fails, still read the report: change the skill text, never the scenario or the criterion, to make it pass.
 
 ## Results log

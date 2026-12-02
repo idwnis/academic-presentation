@@ -1,7 +1,7 @@
 name: scenarios
 
 # Agent-behavior scenarios (evals/scenarios.md), run through Claude Code and graded by a judge model.
-# Manual only: each run makes about two model calls per scenario. Needs the repository secret ANTHROPIC_API_KEY.
+# Manual only: each run makes about two model calls per scenario and repeat. Needs the repository secret ANTHROPIC_API_KEY.
 on:
   workflow_dispatch:
     inputs:
@@ -13,6 +13,10 @@ on:
         description: "Model for the judge (empty = Claude Code's default)"
         required: false
         default: ""
+      repeat:
+        description: "Runs per scenario (1 is enough day to day; 3 gives pass rates)"
+        required: false
+        default: "1"
 
 jobs:
   scenarios:
@@ -43,8 +47,9 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
           JUDGE_MODEL: ${{ inputs.judge_model }}
+          REPEAT: ${{ inputs.repeat }}
         run: |
-          args=()
+          args=(--repeat "${REPEAT:-1}")
           [ -n "$ONLY" ] && args+=(--only "$ONLY")
           [ -n "$JUDGE_MODEL" ] && args+=(--judge-model "$JUDGE_MODEL")
           python -u evals/run_scenarios.py --agent claude "${args[@]}"

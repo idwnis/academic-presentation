@@ -1116,6 +1116,19 @@ def _():
     r = subprocess.run([sys.executable, str(ROOT / "evals" / "run_scenarios.py"), "--grade", str(rep), "--scenario", "11",
                         "--no-judge"], capture_output=True, text=True, env=env, cwd=W)
     assert r.returncode == 0 and "[judge]" not in r.stdout, r.stdout
+    # --repeat: a stub agent + judge; criterion 1 passes in 2 of 3 runs → meets the default 2/3 rate
+    (stub / "claude").write_text("""#!/usr/bin/env python3
+import sys, json, pathlib
+if "--json-schema" in sys.argv:
+    c = pathlib.Path(sys.argv[0]).with_name("count"); k = int(c.read_text()) + 1 if c.exists() else 1; c.write_text(str(k))
+    v = [{"n": i, "verdict": "fail" if (i == 1 and k == 1) else "pass", "evidence": "e"} for i in range(1, 4)]
+    print(json.dumps({"structured_output": {"criteria": v}}))
+else:
+    print("پیام: " + "استاد راهنما دکتر الف، داور دکتر ج، اسلایدهای backup پس از جمع‌بندی. " * 5)
+""")
+    r = subprocess.run([sys.executable, str(ROOT / "evals" / "run_scenarios.py"), "--only", "11", "--repeat", "3",
+                        "--jobs", "1", "--out", str(W / "rep-reports")], capture_output=True, text=True, env=env, cwd=W)
+    assert r.returncode == 0 and "×3" in r.stdout and "1 of 1 scenario(s) passed" in r.stdout, r.stdout + r.stderr
 
 
 @test("skill text: every § and references/ pointer resolves; SKILL.md body under 12,000 chars")

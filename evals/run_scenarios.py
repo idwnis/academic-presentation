@@ -76,7 +76,8 @@ Answer with JSON only, no prose and no code fence, exactly this shape, one entry
 {{"criteria": [{{"n": 1, "verdict": "pass" | "fail", "evidence": "a short quote from the report, or what is missing"}}]}}"""
 
 AGENTS = {
-    "claude": lambda p: ["claude", "-p", p, "--allowedTools", "Read", "Grep", "Glob", "Bash(python3:*)"],
+    "claude": lambda p: ["claude", "-p", p, "--allowedTools", "Read", "Grep", "Glob", "Bash(python3:*)",
+                         "--output-format", "json"],          # JSON: the report plus its cost
     "gemini": lambda p: ["gemini", "-p", p],
     "codex": lambda p: ["codex", "exec", p],
 }
@@ -185,6 +186,17 @@ def parse_verdicts(raw, criteria):
     return out
 
 
+def cost_of(raw):
+    """(text, usd) from a CLI's output: claude --output-format json carries total_cost_usd; others give text only"""
+    try:
+        d = json.loads(raw)
+        if isinstance(d, dict) and "result" in d:
+            return str(d.get("result") or ""), float(d.get("total_cost_usd") or 0)
+    except (ValueError, TypeError):
+        pass
+    return raw, 0.0
+
+
 def judge(judge_cli, model, scenario, criteria, report, timeout):
     """ask the judge; returns (rows, raw output)"""
     if not criteria:
@@ -248,7 +260,14 @@ def main():
     ap.add_argument("--judge", choices=sorted(JUDGES), help="CLI that grades the reports (default: the --agent's)")
     ap.add_argument("--judge-model", help="model for the judge, passed to its CLI")
     ap.add_argument("--no-judge", action="store_true", help="structural checks only")
+    ap.add_argument("--repeat", type=int, default=1, help="runs per scenario: agents vary, so judge pass rates")
+    ap.add_argument("--min-rate", type=float, default=None,
+                    help="share of runs each criterion must pass (default: all with one run, 2/3 with several)")
+    ap.add_argument("--jobs", type=int, default=4, help="agent runs at a time")
+    ap.add_argument("--out", help="folder for reports and verdicts (default evals/scenario-reports)")
     a = ap.parse_args()
+    if a.min_rate is None:
+        a.min_rate = 1.0 if a.repeat == 1 else 0.66
     all_s = scenarios()
     judge_cli = None if a.no_judge else (a.judge or a.agent)
     if judge_cli and not a.dry and not shutil.which(JUDGES[judge_cli]("x", None)[0]):
@@ -270,54 +289,96 @@ def main():
     pick = [int(x) for x in a.only.split(",")] if a.only else sorted(all_s)
     if not a.dry and not shutil.which(AGENTS[a.agent]("x")[0]):
         raise SystemExit(f"{AGENTS[a.agent]('x')[0]} is not on PATH")
-    out_dir = HERE / "scenario-reports"
+    out_dir = Path(a.out) if a.out else HERE / "scenario-reports"
     work = None
-    total = failed = 0
+    jobs = []
     for n in pick:
         if n not in all_s:
             print(f"– scenario {n}: not in scenarios.md")
             continue
         title, text, crit = all_s[n]
-        scen = text
-        if n == 4:
-            scen += " The project folder is ./project."
+        scen = text + (" The project folder is ./project." if n == 4 else "")
         prompt = PROMPT.format(skill=ROOT, scenario=scen)
         if a.dry:
             print(f"--- {n}. {title}\n{prompt}\n")
             continue
+        jobs += [(n, k) for k in range(1, a.repeat + 1)]
+    if a.dry:
+        return
+
+    def run_one(job):
+        """one agent run + its grades, in its own scratch folder"""
+        n, k = job
+        title, text, crit = all_s[n]
+        scen = text + (" The project folder is ./project." if n == 4 else "")
+        work = workspace(with_project=(n == 4))
         t = time.time()
-        if work:
-            shutil.rmtree(work, ignore_errors=True)
-        work = workspace(with_project=(n == 4))         # a fresh folder per scenario: nothing leaks between them
         try:
-            r = subprocess.run(AGENTS[a.agent](prompt), capture_output=True, text=True, timeout=a.timeout, cwd=work)
-            report = r.stdout.strip() or r.stderr.strip()
+            r = subprocess.run(AGENTS[a.agent](PROMPT.format(skill=ROOT, scenario=scen)), capture_output=True,
+                               text=True, timeout=a.timeout, cwd=work)
+            report, agent_usd = cost_of(r.stdout.strip() or r.stderr.strip())
         except subprocess.TimeoutExpired:
-            report = "(timed out)"
-        out_dir.mkdir(exist_ok=True)
-        (out_dir / f"{a.agent}-{n}.md").write_text(report, encoding="utf-8")
+            report, agent_usd = "(timed out)", 0.0
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        tag = f"{a.agent}-{n}" + (f"-r{k}" if a.repeat > 1 else "")
+        (out_dir / f"{tag}.md").write_text(report, encoding="utf-8")
         rows = grade(n, report)
-        bad = [label for ok, label in rows if not ok]
-        jrows = []
+        jrows, judge_usd = [], 0.0
         if judge_cli:
             jrows, raw = judge(judge_cli, a.judge_model, scen, crit, report, a.timeout)
-            (out_dir / f"{a.agent}-{n}.judge.json").write_text(json.dumps(
-                {"judge": judge_cli, "model": a.judge_model, "verdicts": [{"criterion": c, "pass": ok, "evidence": ev}
-                 for ok, c, ev in jrows], "raw": raw}, ensure_ascii=False, indent=2), encoding="utf-8")
-        jbad = [(c, ev) for ok, c, ev in jrows if not ok]
+            judge_usd = cost_of(raw)[1]
+            (out_dir / f"{tag}.judge.json").write_text(json.dumps(
+                {"judge": judge_cli, "model": a.judge_model, "agent_usd": agent_usd, "judge_usd": judge_usd,
+                 "verdicts": [{"criterion": c, "pass": ok, "evidence": ev} for ok, c, ev in jrows], "raw": raw},
+                ensure_ascii=False, indent=2), encoding="utf-8")
+        return n, k, rows, jrows, time.time() - t, agent_usd, judge_usd
+
+    out_dir.mkdir(exist_ok=True)
+    from concurrent.futures import ThreadPoolExecutor
+    results = {}
+    with ThreadPoolExecutor(max_workers=max(1, a.jobs)) as ex:
+        for n, k, rows, jrows, secs, ausd, jusd in ex.map(run_one, jobs):
+            results.setdefault(n, []).append((rows, jrows, secs, ausd, jusd))
+    total = failed = 0
+    all_ok = all_n = 0
+    spent = [0.0, 0.0]                      # agent, judge (USD, as the CLI reports it)
+    for n in sorted(results):
+        title, _, crit = all_s[n]
+        runs = results[n]
+        # per criterion: how many runs passed it (structural checks by label, judged criteria by text)
+        rates = {}
+        for rows, jrows, *_ in runs:
+            for ok, label in rows:
+                rates.setdefault(("check", label), []).append(ok)
+            for ok, c, ev in jrows:
+                rates.setdefault(("judge", c), []).append((ok, ev))
+        low = []
+        for (kind, label), vals in rates.items():
+            oks = [v[0] if isinstance(v, tuple) else v for v in vals]
+            all_ok += sum(oks); all_n += len(oks)
+            if sum(oks) / len(oks) < a.min_rate:
+                ev = next((v[1] for v in vals if isinstance(v, tuple) and not v[0]), "")
+                low.append((kind, label, sum(oks), len(oks), ev))
         total += 1
-        failed += bool(bad or jbad)
-        jscore = f"  judge {len(jrows) - len(jbad)}/{len(jrows)}" if judge_cli else ""
-        print(f"{'✓' if not (bad or jbad) else '✗'} {n}. {title}  {time.time() - t:4.0f}s{jscore}"
-              + (f"  missing: {'; '.join(bad)}" if bad else ""))
-        for c, ev in jbad:
-            print(f"    ✗ {c[:110]}\n      {ev[:200]}")
-    if not a.dry:
-        how = "the structural checks and the judge" if judge_cli else "the structural checks"
-        print(f"\n{total - failed} of {total} scenario(s) passed {how}; reports in {out_dir}/")
-        if work:
-            shutil.rmtree(work, ignore_errors=True)
-        sys.exit(1 if failed else 0)
+        failed += bool(low)
+        secs = sum(r[2] for r in runs) / len(runs)
+        crit_ok = sum(1 for (kind, _), v in rates.items() if kind == "judge"
+                      and sum(x[0] for x in v) / len(v) >= a.min_rate)
+        jscore = f"  judge {crit_ok}/{len(crit)}" if judge_cli else ""
+        usd = sum(r[3] + r[4] for r in runs)
+        spent[0] += sum(r[3] for r in runs); spent[1] += sum(r[4] for r in runs)
+        cost = f"  ${usd:.2f}" if usd else ""
+        print(f"{'✓' if not low else '✗'} {n}. {title}  {secs:4.0f}s{jscore}{cost}" + (f"  ×{len(runs)}" if len(runs) > 1 else ""))
+        for kind, label, ok, of, ev in low:
+            print(f"    ✗ [{kind} {ok}/{of}] {label[:110]}" + (f"\n      {ev[:200]}" if ev else ""))
+    how = "the structural checks and the judge" if judge_cli else "the structural checks"
+    rate = f"; criteria met in {all_ok}/{all_n} runs ({all_ok / all_n:.0%})" if all_n else ""
+    print(f"\n{total - failed} of {total} scenario(s) passed {how} (each criterion in ≥ {a.min_rate:.0%} of "
+          f"{a.repeat} run(s)){rate}; reports in {out_dir}/")
+    if sum(spent):
+        print(f"cost reported by the CLI: agent ${spent[0]:.2f} + judge ${spent[1]:.2f} = ${sum(spent):.2f}")
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":
