@@ -17,6 +17,7 @@ Spec (all keys optional except blocks):
   "page": {"size": "A4", "border": false, "margins_cm": 2},
   "header": "short running title",    # shown from page 2
   "number_headings": false,           # true → 1. / 1-1. prefixes
+  "chapters_on_new_page": false,      # true → every h1 after the first starts a new page ("new_page" on one h1)
   "toc": {"title": "Contents", "depth": 2},
   "cover": {"top_line": "In the name of God", "logo": "logo.png", "institute": "", "faculty": "",
             "kicker": "Class presentation", "title": "", "subtitle": "", "source_line": "",
@@ -36,6 +37,8 @@ Spec (all keys optional except blocks):
     {"type": "references", "items": ["…"]},
     {"type": "pagebreak"}
   ]
+  Any block may carry "keep_with_next": true: it stays on one page with the block after it (the text
+  that introduces a figure, kept with the figure). A picture always stays with its caption.
 }
 """
 import json
@@ -717,10 +720,16 @@ class Builder:
         self.header_footer()
         self.cover()
         self.toc()
+        first_h1 = True
         for b in self.spec["blocks"]:
             t = b["type"]
+            n_before = len(self.doc.paragraphs)
             if t in ("h1", "h2", "h3"):
                 self.heading(int(t[1]), b["text"])
+                if t == "h1":
+                    if not first_h1 and b.get("new_page", self.spec.get("chapters_on_new_page", False)):
+                        self.doc.paragraphs[-1].paragraph_format.page_break_before = True
+                    first_h1 = False
             elif t == "p":
                 self.para(b["text"], align="justify" if b.get("justify", True) else None, auto_dir=True)
             elif t == "bullets":
@@ -755,6 +764,10 @@ class Builder:
                 self.page_break()
             else:
                 raise SystemExit(f"unknown block type: {t}")
+            if b.get("keep_with_next") or t == "image":   # text stays with its figure; a picture with its caption
+                new = self.doc.paragraphs[n_before:]
+                for para in (new if b.get("keep_with_next") else new[:-1]):
+                    para.paragraph_format.keep_with_next = True
         self.doc.core_properties.title = self.spec.get("cover", {}).get("title", "")
         self.doc.core_properties.language = self.lang
         self.doc.save(out)

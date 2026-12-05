@@ -1035,6 +1035,32 @@ def _():
     assert "^1" in (W / "bi.json").read_text(encoding="utf-8") and "**^" not in out
 
 
+@test("pagination: chapters on new pages, keep_with_next groups text with its figure (HTML + Word)")
+def _():
+    from PIL import Image
+    Image.new("RGB", (400, 200), "#88a").save(W / "kp.png")
+    sp = {"lang": "fa", "chapters_on_new_page": True, "blocks": [
+        {"type": "h1", "text": "یک"}, {"type": "p", "text": "متن اول."},
+        {"type": "h1", "text": "دو"}, {"type": "p", "text": "معرفی تصویر.", "keep_with_next": True},
+        {"type": "bullets", "items": ["مورد"], "keep_with_next": True},
+        {"type": "image", "path": "kp.png", "caption": "شکل ۱. آزمون"}, {"type": "p", "text": "پس از تصویر."}]}
+    (W / "kp.json").write_text(json.dumps(sp, ensure_ascii=False), encoding="utf-8")
+    sh(S / "build_doc_html.py", "kp.json", "kp-html")
+    h = (W / "kp-html" / "index.html").read_text(encoding="utf-8")
+    assert h.count("new-page") == 1 and h.index("new-page") < h.index(">دو<"), "only the second h1 starts a new page"
+    grp = h.split("معرفی تصویر")[0].rsplit('<div class="keep">', 1)
+    assert len(grp) == 2, "lead-in paragraph not wrapped in a keep group"
+    tail = h.split("معرفی تصویر", 1)[1].split("پس از تصویر")[0]
+    assert "<li>" in tail and 'figure class="img"' in tail, "list and figure not in the same group"
+    sh(S / "build_docx.py", "kp.json", "kp.docx")
+    x = zipfile.ZipFile(W / "kp.docx").read("word/document.xml").decode("utf-8")
+    assert x.count("<w:pageBreakBefore/>") == 1, "Word: exactly the second h1 starts a new page"
+    lead = x.split("معرفی تصویر")[0].rsplit("<w:p>", 1)[-1] if "<w:p>" in x.split("معرفی تصویر")[0] else x.split("معرفی تصویر")[0].rsplit("<w:p ", 1)[-1]
+    assert "<w:keepNext/>" in lead, "Word: lead-in paragraph lacks keep-with-next"
+    after = x.split("پس از تصویر")[0].rsplit("<w:p", 1)[-1]
+    assert "<w:keepNext/>" not in after, "Word: the paragraph after the group must not be kept"
+
+
 @test("check.py: \"notes\": false silences missing-notes warnings (spec + pptx)")
 def _():
     d = W / "nonotes"; d.mkdir(exist_ok=True)

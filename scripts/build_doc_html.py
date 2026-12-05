@@ -10,6 +10,8 @@ accessible.py <pdf> --spec doc.json for clean bookmarks, language and reading di
 
 Blocks: h1 h2 h3 p bullets numbers table note quote image diagram equation code keys qa glossary
 references visual pagebreak. "visual": {"svg": "art/x.svg"} or {"image": "…", "credit": "…"}.
+"chapters_on_new_page": true starts every h1 after the first on a new page; "keep_with_next": true on any
+block keeps it on one page with the next block (chains of them stay together).
 """
 import argparse
 import html
@@ -129,7 +131,9 @@ class Doc:
     def blocks(self):
         out, n1, n2, first_h1 = [], 0, 0, True
         number = self.spec.get("number_headings")
+        spans = []
         for b in self.spec.get("blocks", []):
+            spans.append((len(out), b))
             t = b["type"]
             if t in ("h1", "h2", "h3"):
                 level = int(t[1])
@@ -209,6 +213,15 @@ class Doc:
                 out.append('<div class="pb"></div>')
             else:
                 raise SystemExit(f"unknown block type: {t}")
+        # one chunk per block; "keep_with_next": true keeps a block on one page with the next (text + its figure)
+        starts = [st for st, _ in spans] + [len(out)]
+        chunks = ["".join(out[starts[k]:starts[k + 1]]) for k in range(len(spans))]
+        flags = [bool(bb.get("keep_with_next")) for _, bb in spans]
+        for k in range(len(chunks) - 2, -1, -1):
+            if flags[k]:
+                chunks[k] = '<div class="keep">' + chunks[k] + chunks[k + 1] + "</div>"
+                del chunks[k + 1]; del flags[k + 1]
+        out = [c for c in chunks if c]
         # a heading never ends a page: keep it with the block that follows (Chrome ignores break-after: avoid)
         kept, i = [], 0
         while i < len(out):
